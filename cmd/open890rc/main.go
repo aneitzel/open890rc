@@ -343,6 +343,8 @@ func main() {
 	addUser := flag.String("adduser", "", "create a web login on the console (asks for name, admin and password), then exit")
 	usersFile := flag.String("usersfile", "open890rc-users.json", "file with the web login users (password hashes); browsers outside the local network must log in, local ones manage the users in the UI")
 	webAddr := flag.String("web", ":8080", "address for the web interface")
+	lanHTTPSPort := flag.String("lan-https-port", "443", "also serve https on this port on the LAN addresses of this machine (not tailscale, not loopback), so the bare name works; \"off\" = only -web")
+	httpRedirect := flag.String("http-redirect", ":80", "answer plain http on this address with a redirect to https, so a bare name typed into a browser works; \"off\" = none")
 	noTLS := flag.Bool("no-tls", false, "serve plain HTTP instead of HTTPS (RX audio needs a secure context, so only useful when every client is literally \"localhost\")")
 	certFile := flag.String("tls-cert", "open890rc-cert.pem", "path to cache the generated self-signed certificate")
 	keyFile := flag.String("tls-key", "open890rc-key.pem", "path to cache the generated self-signed certificate's key")
@@ -3879,5 +3881,95 @@ func main() {
 		ErrorLog: log.New(tlsHandshakeErrorFilter{out: os.Stderr}, "", log.LstdFlags),
 	}
 	log.Printf("web interface on https://%s (self-signed cert — accept the browser's one-time warning)", *webAddr)
+	go serveRedirect(*httpRedirect, *lanHTTPSPort, *webAddr)
+	go serveLANHTTPS(httpsSrv, *lanHTTPSPort, *webAddr)
 	log.Fatal(httpsSrv.ListenAndServeTLS("", ""))
+}
+
+// lanAddrs lists the addresses of this machine's network interfaces that count as "the LAN": no loopback, no tailscale
+// (tailscale itself listens on its own address on port 443), no link-local IPv6 (it would need a zone).
+func lanAddrs() []net.IP {
+	var out []net.IP
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	for _, ifc := range ifs {
+		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 || strings.HasPrefix(ifc.Name, "tailscale") {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipn, ok := a.(*net.IPNet)
+			if !ok || ipn.IP.IsLoopback() || ipn.IP.IsLinkLocalUnicast() || ipn.IP.IsLinkLocalMulticast() {
+				continue
+			}
+			out = append(out, ipn.IP)
+		}
+	}
+	return out
+}
+
+// serveLANHTTPS serves the same https server on the given port on every LAN address (see lanAddrs), so that the page opens
+// without a port number. Ports below 1024 need CAP_NET_BIND_SERVICE; an address that cannot be bound is only logged, the page
+// stays reachable on -web as before.
+func serveLANHTTPS(srv *http.Server, port, webAddr string) {
+	if port == "" || port == "off" {
+		return
+	}
+	if _, p, err := net.SplitHostPort(webAddr); err == nil && p == port {
+		return // already served there
+	}
+	for _, ip := range lanAddrs() {
+		addr := net.JoinHostPort(ip.String(), port)
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			log.Printf("web interface not available on https://%s (%v)", addr, err)
+			continue
+		}
+		log.Printf("web interface also on https://%s", addr)
+		go func() {
+			if err := srv.ServeTLS(ln, "", ""); err != nil {
+				log.Printf("https on %s stopped: %v", ln.Addr(), err)
+			}
+		}()
+	}
+}
+
+// serveRedirect answers plain http:// on the given address (normally :80) with a redirect to the https page, so that the
+// bare name typed into a browser works. If it cannot be bound, the page stays reachable over https as before.
+func serveRedirect(redirect, lanPort, webAddr string) {
+	if redirect == "" || redirect == "off" {
+		return
+	}
+	port := lanPort
+	if port == "" || port == "off" {
+		if _, p, err := net.SplitHostPort(webAddr); err == nil {
+			port = p
+		} else {
+			port = "8080"
+		}
+	}
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if hh, _, err := net.SplitHostPort(host); err == nil {
+			host = hh
+		}
+		if strings.Contains(host, ":") { // an IPv6 address needs its brackets back
+			host = "[" + strings.Trim(host, "[]") + "]"
+		}
+		target := "https://" + host
+		if port != "443" {
+			target += ":" + port
+		}
+		http.Redirect(w, r, target+r.URL.RequestURI(), http.StatusTemporaryRedirect)
+	})
+	srv := &http.Server{Addr: redirect, Handler: h, ErrorLog: log.New(tlsHandshakeErrorFilter{out: os.Stderr}, "", log.LstdFlags)}
+	log.Printf("http redirect on %s to https (port %s)", redirect, port)
+	if err := srv.ListenAndServe(); err != nil {
+		log.Printf("http redirect not available (%v): the page stays reachable over https only", err)
+	}
 }

@@ -1097,6 +1097,9 @@ function makeCycleButton(buttonId, states, onSelect, isActive) {
     setAllowed(values) {
       allowed = values;
     },
+    getCurrent() {
+      return currentValue;
+    },
     setCurrent(value) {
       currentValue = value;
       button.textContent = labelFor(value);
@@ -4096,6 +4099,11 @@ nrOverlay.addEventListener("click", (e) => {
   const nrBtn = document.getElementById("nr-button");
   nrBtn.classList.add("longpress");
   onLongPress(nrBtn, () => {
+    // AI NR is the browser-side RNNoise step (see nrCycle above), not the
+    // radio's own NR — it has no level/type to configure, so a long press
+    // on it must not open the radio's NR settings overlay (Nutzer-Report,
+    // 2026-11-19).
+    if (nrCycle.getCurrent() === "ai") return;
     nrOverlayOpen = true;
     refreshNrOverlay();
     nrOverlay.hidden = false;
@@ -6680,7 +6688,7 @@ let chatEnabledByServer = true; // an admin can switch the chat off for everybod
 // Desktop: open whenever the chat is on. Phone: closed until a message from somebody else comes in or the CHAT key is
 // pressed (the chat then replaces the whole waterfall area). Minimising lasts only until the next message.
 const chatPhoneMQ = window.matchMedia("(max-width: 799px)");
-let chatOpen = !chatPhoneMQ.matches;
+let chatOpen = false; // both layouts start closed (desktop opens when a second client joins, see chatUpdateOnline)
 
 function chatRender(e) {
   const line = document.createElement("div");
@@ -6778,17 +6786,13 @@ function chatUpdateOnline() {
   chatCountEl.textContent = names.length ? `· ${names.length}` : "";
   chatOnlineEl.textContent = names.join(", ");
   chatOnlineEl.title = names.join(", ");
-  // desktop: alone on the server the chat starts minimised, and opens when a second client joins (Nutzer-Wunsch 2026-11-09)
-  if (!chatPhoneMQ.matches && names.length) {
-    if (chatPrevCount === 0 && names.length < 2 && chatOpen) {
-      chatOpen = false;
-      chatApplyOpen();
-    } else if (chatPrevCount > 0 && chatPrevCount < 2 && names.length >= 2 && !chatOpen) {
+  // desktop: the chat starts minimised and opens only when a client JOINS later (1 -> 2+), so a reload does not
+  // pop it open (the list of a reloading browser can still contain its own old connection) (Nutzer-Wunsch 2026-11-09)
+  if (names.length) {
+    if (!chatPhoneMQ.matches && chatPrevCount > 0 && chatPrevCount < 2 && names.length >= 2 && !chatOpen) {
       chatOpen = true;
       chatApplyOpen();
     }
-    chatPrevCount = names.length;
-  } else if (names.length) {
     chatPrevCount = names.length;
   }
 }
@@ -6955,6 +6959,7 @@ new ResizeObserver(() => {
   }, 300);
 }).observe(chatPanel);
 window.addEventListener("resize", chatClamp);
+chatApplyOpen(); // initial (closed) state
 // CHAT key (phone, next to EASY MODE): shows/hides the chat in place of the waterfall
 document.getElementById("chat-mode-button").addEventListener("click", () => {
   if (chatOpen) {
@@ -6967,7 +6972,7 @@ document.getElementById("chat-mode-button").addEventListener("click", () => {
 // rotating/resizing across the phone/desktop breakpoint: back to that layout's starting state
 chatPhoneMQ.addEventListener("change", (e) => {
   chatSpecRestore = false;
-  chatOpen = !e.matches;
+  chatOpen = false;
   chatApplyOpen();
 });
 // focusing the input must not scroll the (overflow:hidden) waterfall area underneath, which would shift the canvases

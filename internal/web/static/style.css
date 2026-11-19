@@ -11,10 +11,12 @@
   --key-face: linear-gradient(#6a7174 0%, #50565a 32%, #3d4145 70%, #2e3336 100%);
   --key-text: #c9ccce;
   color-scheme: dark;
-  --bg: #080a0d;
-  --panel: #101419;
+  --bg: #000;
+  --panel: #06080b;
   --accent: #ff9d00;
   --text-dim: #7a8590;
+  --overlay-bg: #0b1016; /* overlay windows: lighter than the page so they stand out */
+  --overlay-border: rgba(255, 255, 255, 0.14);
 }
 
 * {
@@ -838,7 +840,7 @@ main {
 }
 
 .mode-menu li:hover {
-  background: rgba(255, 157, 0, 0.15);
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
   color: var(--accent);
 }
 
@@ -1290,7 +1292,7 @@ main {
   border-radius: 2px;
   border: none;
   background:
-    linear-gradient(to right, transparent calc(50% - 1px), #e8812a calc(50% - 1px), #e8812a calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(to right, transparent calc(50% - 1px), var(--accent) calc(50% - 1px), var(--accent) calc(50% + 1px), transparent calc(50% + 1px)),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 35%, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.4) 100%),
     linear-gradient(to right, #35373a 0%, #5a5c60 10%, #46484b 22%, #6c6e72 36%, #4e5053 50%, #65676b 64%, #434549 78%, #5a5c60 90%, #2e3033 100%);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.6), inset 1px 0 0 rgba(0, 0, 0, 0.5), inset -1px 0 0 rgba(0, 0, 0, 0.5);
@@ -1303,7 +1305,7 @@ main {
   border-radius: 2px;
   border: none;
   background:
-    linear-gradient(to right, transparent calc(50% - 1px), #e8812a calc(50% - 1px), #e8812a calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(to right, transparent calc(50% - 1px), var(--accent) calc(50% - 1px), var(--accent) calc(50% + 1px), transparent calc(50% + 1px)),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0) 35%, rgba(0, 0, 0, 0) 60%, rgba(0, 0, 0, 0.4) 100%),
     linear-gradient(to right, #35373a 0%, #5a5c60 10%, #46484b 22%, #6c6e72 36%, #4e5053 50%, #65676b 64%, #434549 78%, #5a5c60 90%, #2e3033 100%);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.6), inset 1px 0 0 rgba(0, 0, 0, 0.5), inset -1px 0 0 rgba(0, 0, 0, 0.5);}
@@ -1453,11 +1455,12 @@ main {
 }
 
 .overlay-panel {
-  background: var(--panel);
+  background: var(--overlay-bg);
+  border: 1px solid var(--overlay-border);
   border-radius: 12px;
   padding: 1.5rem;
   width: 280px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8), 0 8px 32px rgba(0, 0, 0, 0.8);
   text-align: left;
 }
 
@@ -2375,6 +2378,7 @@ main [inert] {
   .meter-block.desktop-bars-view .swr-meter-svg,
   .meter-block.desktop-bars-view .alc-meter-svg {
     width: 82%;
+    max-width: 360px; /* wider window: the bars keep their size instead of stretching (Nutzer-Wunsch 2026-11-09) */
     margin-left: auto;
     margin-right: auto;
   }
@@ -2708,8 +2712,8 @@ main [inert] {
     color: #ffd27a;
   }
   #proc-button.active::before {
-    background: #ffb020;
-    box-shadow: 0 0 6px #ffb020;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
   }
   .ctrl-row-buttons {
     /* Phone keeps its centered, tightly-gapped rows (see that rule's own
@@ -3329,8 +3333,8 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button.active {
   text-shadow: none;
 }
 main > :not(.status-row):not(.waterfall-row) .btn-group button.active::before {
-  background: #ffb020;
-  box-shadow: 0 0 6px #ffb020;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
 }
 /* Trigger keys (TUNE, PA TUNE, the PA level switch) have no state to show: the LED slit
    is invisible (Nutzer-Wunsch 2026-10-11), but still takes its room, so the label sits
@@ -5424,5 +5428,49 @@ main.controls-off #scope-toggle-button.active {
 @media (max-width: 799px) {
   #proc-button {
     transform: translateY(calc(-50% - 0.35rem));
+  }
+}
+
+/* Phone: the page is exactly as tall as the window and does not scroll (Nutzer-Wunsch 2026-11-18, like open705rc). The
+   spectrum + waterfall take what the rows above leave: higher window = taller waterfall, lower window = a shorter one
+   (the canvases stretch, the overlay follows). Only an extremely low window scrolls inside main. */
+@media (max-width: 799px) {
+  html {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  body {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+    align-items: stretch;
+  }
+  main {
+    height: 100dvh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding-bottom: 0.5rem; /* a little room below, so the rounded lower corners of the waterfall show */
+  }
+  main > * {
+    flex: none;
+  }
+  main > .waterfall-wrap {
+    flex: 1 1 auto;
+    min-height: 90px;
+    display: flex;
+    flex-direction: column;
+  }
+  .waterfall-wrap > .waterfall-canvas {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
+  .waterfall-wrap > .waterfall-overlay {
+    height: 100%;
   }
 }
