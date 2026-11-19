@@ -3425,8 +3425,13 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   pointer-events: none;
 }
 
-/* Spectrum/waterfall smoothing off: show the stretched bins as crisp blocks. */
-.waterfall-wrap.scope-crisp canvas {
+/* Spectrum/waterfall smoothing off: show the stretched bins as crisp blocks.
+   #waterfall-overlay excluded (Nutzer-Frage, 2026-11-19): it only carries the
+   grid, VFO line and corner-frequency labels, thin vector-drawn lines meant
+   to stay crisp either way -- the unqualified "canvas" selector used to pull
+   it into the data canvases' smoothing toggle too, blurring/pixelating the
+   grid along with the spectrum/waterfall bitmaps depending on Smooth. */
+.waterfall-wrap.scope-crisp canvas:not(#waterfall-overlay) {
   image-rendering: pixelated;
 }
 
