@@ -4179,9 +4179,13 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   position: absolute;
   inset: 0;
   width: 0;
-  background: rgba(255, 184, 77, 0.3);
+  /* Bluish, same #2b9fcc as the desktop clock (Nutzer-Wunsch 2026-11-29) --
+     was the orange accent before. No transition: app.js's txMsgProgressFrame
+     now drives this every animation frame for a smooth 0-100% run (a CSS
+     transition fighting a per-frame update caused the earlier "jumps to the
+     middle then snaps back" look). */
+  background: rgba(43, 159, 204, 0.3);
   border-radius: 3px;
-  transition: width 0.3s linear;
   pointer-events: none;
 }
 /* Scoped to .txmsg-panel, AND keeping the explicit "input" type selector

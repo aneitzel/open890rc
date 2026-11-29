@@ -3443,8 +3443,25 @@ for (let ch = 1; ch <= 6; ch++) {
     length,
     nameFill,
     repeatCheck,
+    animating: false,
+    animPerf: 0,
+    animLengthSec: 0,
   });
 }
+// Drives the smooth 0-100% progress fill for whichever row has r.animating
+// set (see updateTxMsgOverlay above) — runs continuously, same pattern as
+// meterFrame's own always-scheduled rAF loop elsewhere in this file, cheap
+// to skip over when nothing is animating.
+function txMsgProgressFrame() {
+  const now = performance.now();
+  for (const r of txMsgRows) {
+    if (!r.animating) continue;
+    const pct = Math.min(100, ((now - r.animPerf) / 1000 / r.animLengthSec) * 100);
+    r.nameFill.style.width = `${pct}%`;
+  }
+  requestAnimationFrame(txMsgProgressFrame);
+}
+requestAnimationFrame(txMsgProgressFrame);
 // Shared PLAY/STOP/SEND/DELETE row below the channel list, acting on
 // txMsgSelectedChannel.
 const txMsgPlayBtn = document.getElementById("txmsg-play");
@@ -3538,9 +3555,29 @@ function updateTxMsgOverlay(state) {
     r.length.textContent = chState.registered ? formatTxMsgTime(chState.lengthSec) : "leer";
     // Progress bar behind the name field, running the recording's length
     // (Nutzer-Wunsch 2026-11-29) — only the one row currently playing/
-    // sending has a nonzero fill, every other row's is 0.
-    const pct = isActive && chState.lengthSec > 0 ? Math.min(100, (state.voiceMsgElapsedSec / chState.lengthSec) * 100) : 0;
-    r.nameFill.style.width = `${pct}%`;
+    // sending has a nonzero fill, every other row's is 0. The radio only
+    // pushes PB1's elapsed time once a second (Nutzer-Report: stepping
+    // straight from 0% to ~33% to ~66% then snapping back to 0% looked like
+    // "starts too late, jumps to the middle, then resets" instead of a
+    // smooth 0-100% run) — op 1 (play) and 5 (send) advance at a normal 1x
+    // rate, so txMsgProgressFrame below interpolates continuously between
+    // those once-a-second updates instead of only jumping on each one. Op 2
+    // (paused)/3/4 (winding) don't run at 1x, so those just show the exact
+    // reported position with no interpolation.
+    const lengthSec = chState.registered ? chState.lengthSec : 0;
+    const interpolating = isActive && lengthSec > 0 && (state.voiceMsgOp === 1 || state.voiceMsgOp === 5);
+    if (interpolating) {
+      // Resync to the radio's own elapsed reading on every broadcast so
+      // network/processing latency can't accumulate into visible drift —
+      // the animation frame loop fills in the gaps between these updates.
+      r.animPerf = performance.now() - state.voiceMsgElapsedSec * 1000;
+      r.animLengthSec = lengthSec;
+      r.animating = true;
+    } else {
+      r.animating = false;
+      const pct = isActive && lengthSec > 0 ? Math.min(100, (state.voiceMsgElapsedSec / lengthSec) * 100) : 0;
+      r.nameFill.style.width = `${pct}%`;
+    }
     r.repeatCheck.disabled = !chState.registered;
     r.repeatCheck.checked = chState.repeat;
   }
