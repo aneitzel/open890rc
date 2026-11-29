@@ -1594,6 +1594,11 @@ const PTT_OVERLAYS = [
   "proc-settings-overlay",
   "filter-settings-overlay",
   "audio-overlay",
+  // Server Settings (Nutzer-Wunsch 2026-11-29): the VoIP Audio Input/Output
+  // level sliders live here, and they need to be heard live while keying up
+  // to get them right — same reasoning as the other sound-related windows
+  // above.
+  "connect-overlay",
   // Easy Mode has its own giant TX button (Nutzer-Wunsch 2026-10-24) — the
   // "t" key is just another way to drive the exact same thing, no reason to
   // block it while this one is open.
