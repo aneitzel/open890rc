@@ -4965,8 +4965,12 @@ main.booting {
 .left-stack, .left-sliders { display: contents; }
 /* NOTCH slider row (desktop only, below PWR in the right slider block). */
 .notch-row { display: none; }
+/* TXG slider row (desktop only, below NCH in the right slider block — Nutzer-Wunsch
+   2026-11-29: new GUI controls default to desktop-only unless explicitly asked for mobile). */
+.txg-row { display: none; }
 @media (min-width: 800px) {
   .notch-row { display: flex; }
+  .txg-row { display: flex; }
   /* AF/SQL (app.js relocateAfSqlForLayout) sit at the top of the cell under the meter, the ANT 1 rows at its
      bottom (Nutzer-Wunsch 2026-11-01: the sliders were far too low, right above the buttons). The wrapper
      takes over the grid cell the ANT 1 row had. */
