@@ -21,17 +21,22 @@ const (
 	// implementation.
 	TXFrameSamples = 320
 
-	// TXAttenuation scales each sample down before sending: the radio's mic
-	// input expects a much lower amplitude than a full-scale PCM signal.
-	// Open890's own factor (0.01) turned out, on comparison against a
-	// packet capture of the official Kenwood ARCP-890 app's own TX audio
-	// (2026-11-29), to be far too conservative: the real app's own speech
-	// peaks sit around 9% of full scale (-20.7 dBFS), not 1%. Raised to
-	// match that measured ballpark -- not an exact derivation (we don't
-	// know the official app's own internal gain staging before this
-	// point, only its wire-level output), but a real, evidence-based
-	// starting point instead of a blindly inherited guess. Needs a live
-	// on-air retest.
+	// TXAttenuation scales each sample down before sending. Whatever the
+	// radio's actual reason is for wanting a quieter signal here (we don't
+	// have a Kenwood spec confirming it treats the network input like an
+	// analog mic line, or any other mechanistic explanation -- that's an
+	// unverified guess some earlier docs here stated as fact) a quiet
+	// signal is empirically necessary: a packet capture of the official
+	// Kenwood ARCP-890 app's own TX audio (2026-11-29) showed its own
+	// speech peaks sitting around 9% of full scale (-20.7 dBFS), nowhere
+	// near full scale, confirming open890's own factor (0.01, also
+	// undocumented there) was in the right ballpark, just too conservative.
+	// Raised to match that measured value -- not an exact derivation (we
+	// only know the official app's wire-level output, not its internal
+	// gain staging before that point), but a real, evidence-based number
+	// instead of a blindly inherited guess. Adjustable live via the "MIC
+	// PCM Scaling Faktor" slider (Server Settings > TS890); this is just
+	// the startup default. Needs a live on-air retest.
 	TXAttenuation = 0.09
 
 	// txSrcPort is the local UDP port TX audio is sent from — matches
@@ -67,9 +72,10 @@ type TXSender struct {
 }
 
 // SetAttenuation changes the sample scale factor used by Send (0 restores the
-// TXAttenuation default). Voice message recording needs a much higher level
-// than a real transmission (Nutzer-Report 2026-10-29: the recording was far
-// too quiet at the 1% that suits TX).
+// TXAttenuation default). Called by cmd/open890rc/main.go's applyTxAttenDefault
+// whenever the "MIC PCM Scaling Faktor" setting changes or a new TXSender is
+// created -- voice message recording shares this same value now (Nutzer-
+// Wunsch, 2026-11-29), it no longer has its own separate override.
 func (t *TXSender) SetAttenuation(factor float64) {
 	t.mu.Lock()
 	t.atten = factor
