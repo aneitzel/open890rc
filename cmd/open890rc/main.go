@@ -486,7 +486,7 @@ func main() {
 		var c struct {
 			Tenths int `json:"tenths"`
 		}
-		if json.Unmarshal(data, &c) == nil && c.Tenths >= 1 && c.Tenths <= 300 {
+		if json.Unmarshal(data, &c) == nil && c.Tenths >= 1 && c.Tenths <= 500 {
 			txAttenTenths.Store(int64(c.Tenths))
 		}
 	}
@@ -500,8 +500,8 @@ func main() {
 		if tenths < 1 {
 			tenths = 1
 		}
-		if tenths > 300 {
-			tenths = 300
+		if tenths > 500 {
+			tenths = 500
 		}
 		txAttenTenths.Store(int64(tenths))
 		st.SetTXAttenTenths(tenths)

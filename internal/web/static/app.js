@@ -2053,7 +2053,7 @@ const txAttenThrottle = makeThrottledSender(80);
 const txAttenSlider = makeSlider(
   "tx-atten-slider",
   (value) => txAttenThrottle({ type: "setTxAttenDefault", value }),
-  300,
+  500,
   "tx-atten-value",
   (v) => `${(v / 10).toFixed(1)}%`
 );
