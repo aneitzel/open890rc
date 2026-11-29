@@ -4165,7 +4165,35 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
    umbenennbar sein, PB4 set) — styled to look like plain text until
    hovered/focused, so the row doesn't read as "one more input field" among
    buttons that just DO something. */
-.txmsg-row-name {
+/* Wraps the name input together with its playback/send progress fill
+   (Nutzer-Wunsch, 2026-11-29, replacing the separate elapsed-time line that
+   used to sit below the header) — the fill is a plain absolutely-positioned
+   div behind the (transparent-background) input, width set in app.js's
+   updateTxMsgOverlay to elapsed/length. */
+.txmsg-row-name-wrap {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.txmsg-row-name-fill {
+  position: absolute;
+  inset: 0;
+  width: 0;
+  background: rgba(255, 184, 77, 0.3);
+  border-radius: 3px;
+  transition: width 0.3s linear;
+  pointer-events: none;
+}
+/* Scoped to .txmsg-panel (two classes, same specificity as the generic
+   .overlay-panel input[type="text"] rule above, which otherwise wins on
+   specificity alone regardless of source order and paints an opaque
+   background over the progress fill — found live, 2026-11-29, while
+   testing the playback bar: the fill was computing its width correctly but
+   never visible). */
+.txmsg-panel .txmsg-row-name {
+  position: relative;
+  z-index: 1;
+  width: 100%;
   font-weight: 600;
   background: transparent;
   border: 1px solid transparent;
@@ -4174,17 +4202,16 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   font: inherit;
   padding: 0.1rem 0.3rem;
   min-width: 0;
-  flex: 1 1 auto;
 }
-.txmsg-row-name:hover:not(:disabled) {
+.txmsg-panel .txmsg-row-name:hover:not(:disabled) {
   border-color: rgba(255, 255, 255, 0.15);
 }
-.txmsg-row-name:focus {
+.txmsg-panel .txmsg-row-name:focus {
   outline: none;
   border-color: var(--accent);
   background: rgba(0, 0, 0, 0.25);
 }
-.txmsg-row-name:disabled {
+.txmsg-panel .txmsg-row-name:disabled {
   color: inherit;
   cursor: default;
 }
@@ -4192,10 +4219,6 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   font-size: 0.75rem;
   color: var(--text-dim);
   flex: none;
-}
-.txmsg-row-status {
-  font-size: 0.75rem;
-  color: var(--text-dim);
 }
 /* Only "Wiederholen" at the end of each row now (Nutzer-Wunsch 2026-10-28:
    the per-row SEND button is gone again — PLAY/STOP/SEND/DELETE below the

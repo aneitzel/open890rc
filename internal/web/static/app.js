@@ -3295,22 +3295,6 @@ txMsgOverlay.addEventListener("click", (e) => {
 function formatTxMsgTime(sec) {
   return `${sec || 0}s`;
 }
-function txMsgOpLabel(op) {
-  switch (op) {
-    case 1:
-      return "spielt";
-    case 2:
-      return "pausiert";
-    case 3:
-      return "spult vor";
-    case 4:
-      return "spult zurück";
-    case 5:
-      return "sendet";
-    default:
-      return "";
-  }
-}
 // Recording (LM, see cat.EncodeVoiceMsgRecordStart/Stop) + source (PB5,
 // sent on start only) + remaining time (PB6, Nutzer-Wunsch 2026-10-27) —
 // recording targets whichever channel is currently selected (same row
@@ -3401,15 +3385,23 @@ for (let ch = 1; ch <= 6; ch++) {
   name.addEventListener("keydown", (e) => {
     if (e.key === "Enter") name.blur();
   });
+  // Playback/send progress bar behind the name field (Nutzer-Wunsch,
+  // 2026-11-29, replacing the separate elapsed-time line below the header
+  // that used to say e.g. "spielt 4s") — a plain fill div under the
+  // (transparent-background) name input, width set to elapsed/length in
+  // updateTxMsgOverlay below.
+  const nameWrap = document.createElement("div");
+  nameWrap.className = "txmsg-row-name-wrap";
+  const nameFill = document.createElement("div");
+  nameFill.className = "txmsg-row-name-fill";
+  nameWrap.appendChild(nameFill);
+  nameWrap.appendChild(name);
   const length = document.createElement("span");
   length.className = "txmsg-row-length";
   header.appendChild(chLabel);
-  header.appendChild(name);
+  header.appendChild(nameWrap);
   header.appendChild(length);
-  const status = document.createElement("div");
-  status.className = "txmsg-row-status";
   info.appendChild(header);
-  info.appendChild(status);
 
   // Only "Wiederholen" stays per row (Nutzer-Wunsch 2026-10-28: the per-row
   // SEND button is gone again — sending now happens via the shared SEND
@@ -3449,7 +3441,7 @@ for (let ch = 1; ch <= 6; ch++) {
     getLastSentName: () => lastSentName,
     setLastSentName: (v) => (lastSentName = v),
     length,
-    status,
+    nameFill,
     repeatCheck,
   });
 }
@@ -3544,7 +3536,11 @@ function updateTxMsgOverlay(state) {
     }
     r.name.disabled = !chState.registered;
     r.length.textContent = chState.registered ? formatTxMsgTime(chState.lengthSec) : "leer";
-    r.status.textContent = isActive ? `${txMsgOpLabel(state.voiceMsgOp)} ${formatTxMsgTime(state.voiceMsgElapsedSec)}` : "";
+    // Progress bar behind the name field, running the recording's length
+    // (Nutzer-Wunsch 2026-11-29) — only the one row currently playing/
+    // sending has a nonzero fill, every other row's is 0.
+    const pct = isActive && chState.lengthSec > 0 ? Math.min(100, (state.voiceMsgElapsedSec / chState.lengthSec) * 100) : 0;
+    r.nameFill.style.width = `${pct}%`;
     r.repeatCheck.disabled = !chState.registered;
     r.repeatCheck.checked = chState.repeat;
   }
