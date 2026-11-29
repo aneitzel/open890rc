@@ -469,6 +469,53 @@ func main() {
 		return nil
 	}
 
+	// TX audio level (Nutzer-Wunsch, 2026-11-29, after comparing a packet
+	// capture of the official Kenwood app's own TX audio against ours):
+	// internal/audio/tx.go's TXAttenuation was a blindly-inherited open890
+	// constant, never actually measured against real hardware/software —
+	// now adjustable live instead of a fixed compile-time value, as a
+	// single global setting (every connected browser's TX audio goes
+	// through the same TXSender, so this can't be per-browser like the
+	// client-side Mic Gain slider). Tenths of a percent of full scale (90 =
+	// 9.0%, the ballpark measured from that capture) is the same unit
+	// SetTXAttenuation (voice message recording's own, ephemeral override)
+	// already used, so both share the exact wire-level meaning.
+	var txAttenTenths atomic.Int64
+	txAttenTenths.Store(90)
+	if data, ok := cfgStore.Read("txaudio"); ok {
+		var c struct {
+			Tenths int `json:"tenths"`
+		}
+		if json.Unmarshal(data, &c) == nil && c.Tenths >= 1 && c.Tenths <= 300 {
+			txAttenTenths.Store(int64(c.Tenths))
+		}
+	}
+	st.SetTXAttenTenths(int(txAttenTenths.Load()))
+	applyTxAttenDefault := func() {
+		if sender := txm.current(); sender != nil {
+			sender.SetAttenuation(float64(txAttenTenths.Load()) / 1000)
+		}
+	}
+	setTxAttenDefault := func(tenths int) error {
+		if tenths < 1 {
+			tenths = 1
+		}
+		if tenths > 300 {
+			tenths = 300
+		}
+		txAttenTenths.Store(int64(tenths))
+		st.SetTXAttenTenths(tenths)
+		applyTxAttenDefault()
+		data, _ := json.Marshal(struct {
+			Tenths int `json:"tenths"`
+		}{tenths})
+		if err := cfgStore.Write("txaudio", data); err != nil {
+			log.Printf("main: saving TX audio level to %s failed: %v", *configFile, err)
+		}
+		broadcastState()
+		return nil
+	}
+
 	pcmHub := hub.New()
 	opusHub := hub.New()
 	waterfallHub := hub.New()
@@ -1978,8 +2025,15 @@ func main() {
 
 		if txSender, err := audio.NewTXSender(req.Host, voipPort); err != nil {
 			log.Printf("main: opening TX audio sender failed (TX mic audio unavailable): %v", err)
-		} else if old := txm.swap(txSender); old != nil {
-			old.Close()
+		} else {
+			// A fresh TXSender starts at its own zero-value attenuation
+			// (falls back to the compiled-in TXAttenuation constant) —
+			// apply the user's configured level right away so a reconnect
+			// doesn't silently drop back to that stale default.
+			txSender.SetAttenuation(float64(txAttenTenths.Load()) / 1000)
+			if old := txm.swap(txSender); old != nil {
+				old.Close()
+			}
 		}
 
 		lastReqMu.Lock()
@@ -3709,9 +3763,11 @@ func main() {
 				return fmt.Errorf("not connected to radio")
 			}
 			if !recording {
-				if sender := txm.current(); sender != nil {
-					sender.SetAttenuation(0) // back to the TX default
-				}
+				// Back to the user's configured TX level, not the stale
+				// compiled-in TXAttenuation constant SetAttenuation(0)
+				// would fall back to (that default is adjustable now, see
+				// setTxAttenDefault/applyTxAttenDefault above).
+				applyTxAttenDefault()
 				stopCmd, err := cat.EncodeVoiceMsgRecordStop(channel)
 				if err != nil {
 					return err
@@ -3738,6 +3794,7 @@ func main() {
 			}
 			return nil
 		},
+		SetTXAttenDefault: setTxAttenDefault,
 		DeleteVoiceMsg: func(channel int) error {
 			conn := rm.current()
 			if conn == nil {

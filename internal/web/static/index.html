@@ -414,6 +414,14 @@
         <span class="ctrl-label">NCH</span>
         <input type="range" class="slider" id="notch-slider" min="0" max="255" step="1" value="128" disabled>
       </div>
+      <!-- TX audio level sent to the radio - a server-wide setting (every connected
+           browser's TX audio goes through this), not per-browser like Mic Gain in the
+           VoIP overlay. Tenths of a percent of full scale. -->
+      <div class="ctrl-row txg-row" data-i18n-title title="TX-Pegel zum Radio (gilt für alle verbundenen Clients, nicht nur diesen Browser)">
+        <span class="ctrl-label">TXG</span>
+        <input type="range" class="slider" id="tx-atten-slider" min="1" max="300" step="1" value="90">
+        <span class="ctrl-max" id="tx-atten-value">9.0%</span>
+      </div>
       </div>
       <button type="button" id="tx-button" class="tx-button" title="Senden/Empfangen umschalten (T-Taste gedrückt halten = Senden)">TX</button>
     </div>

@@ -95,31 +95,38 @@ type State struct {
 	// owns the actual idle-detection/shutoff logic; this is just the
 	// configured value, for display and persistence).
 	autoOffMinutes int
-	ampMaxPowerW   int    // transceiver PWR cap while the PA is on (0 before the first SetAmpMaxPower call)
-	ampPort        string // serial port currently open, "" if none
-	ampOn          bool
-	ampOperate     bool
-	ampTX          bool
-	ampLevel       string
-	ampWarning     string
-	ampAlarm       string
-	jitterMs       int
-	voipInLevel    int
-	voipOutLevel   int
-	pitchHz        int
-	apfOn          bool
-	apfBwKnown     bool
-	apfBw          int
-	apfGainKnown   bool
-	apfGain        int
-	apfKnown       bool
-	apfShiftHz     int
-	msgID          [2]int // last pop-up message ID per source (ME0, ME1)
-	ampTuning      bool
-	ampModel       string
-	ampPowerW      float64
-	ampSWR         float64
-	ampAntenna     string // PA's currently selected TX antenna, "1".."4", "" if unknown
+	// TX audio level sent to the radio, in tenths of a percent of full
+	// scale (90 = 9.0%, see internal/audio/tx.go's TXAttenuation) -- a
+	// global setting, applies to every connected browser's TX audio, not
+	// per-browser like the client-side Mic Gain slider. cmd/open890rc/main.go
+	// owns persistence/applying it to the TXSender; this is just the
+	// configured value, for display and persistence.
+	txAttenTenths int
+	ampMaxPowerW  int    // transceiver PWR cap while the PA is on (0 before the first SetAmpMaxPower call)
+	ampPort       string // serial port currently open, "" if none
+	ampOn         bool
+	ampOperate    bool
+	ampTX         bool
+	ampLevel      string
+	ampWarning    string
+	ampAlarm      string
+	jitterMs      int
+	voipInLevel   int
+	voipOutLevel  int
+	pitchHz       int
+	apfOn         bool
+	apfBwKnown    bool
+	apfBw         int
+	apfGainKnown  bool
+	apfGain       int
+	apfKnown      bool
+	apfShiftHz    int
+	msgID         [2]int // last pop-up message ID per source (ME0, ME1)
+	ampTuning     bool
+	ampModel      string
+	ampPowerW     float64
+	ampSWR        float64
+	ampAntenna    string // PA's currently selected TX antenna, "1".."4", "" if unknown
 
 	// Voice message memory ("TX Messages" in the UI, desktop only — see
 	// cat/voicemsg.go). voiceMsgChannel/Op/Elapsed is PB1's own "what's
@@ -326,6 +333,14 @@ func (s *State) SetAutoOffMinutes(minutes int) {
 	s.autoOffMinutes = minutes
 }
 
+// SetTXAttenTenths records the configured TX audio level (tenths of a
+// percent of full scale), for display and persistence.
+func (s *State) SetTXAttenTenths(tenths int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.txAttenTenths = tenths
+}
+
 // SetAmpMaxPower records the configured transceiver PWR cap while the PA is on.
 func (s *State) SetAmpMaxPower(watts int) {
 	s.mu.Lock()
@@ -447,6 +462,7 @@ type Snapshot struct {
 	KnsAuto              bool                  `json:"knsAuto"`
 	KnsMac               string                `json:"knsMac"`
 	AutoOffMinutes       int                   `json:"autoOffMinutes"`
+	TxAttenTenths        int                   `json:"txAttenTenths"`
 	AmpTxTimeout         int                   `json:"ampTxTimeout"`
 	AmpMaxPowerW         int                   `json:"ampMaxPowerW"`
 	AmpOn                bool                  `json:"ampOn"`
@@ -1322,6 +1338,7 @@ func (s *State) Snapshot() Snapshot {
 		KnsAuto:              s.knsAuto,
 		KnsMac:               s.knsMac,
 		AutoOffMinutes:       s.autoOffMinutes,
+		TxAttenTenths:        s.txAttenTenths,
 		AmpTxTimeout:         s.ampTxTimeout,
 		AmpMaxPowerW:         s.ampMaxPowerW,
 		AmpOn:                s.ampOn,
