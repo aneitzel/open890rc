@@ -414,14 +414,6 @@
         <span class="ctrl-label">NCH</span>
         <input type="range" class="slider" id="notch-slider" min="0" max="255" step="1" value="128" disabled>
       </div>
-      <!-- TX audio level sent to the radio - a server-wide setting (every connected
-           browser's TX audio goes through this), not per-browser like Mic Gain in the
-           VoIP overlay. Tenths of a percent of full scale. -->
-      <div class="ctrl-row txg-row" data-i18n-title title="TX-Pegel zum Radio (gilt für alle verbundenen Clients, nicht nur diesen Browser)">
-        <span class="ctrl-label">TXG</span>
-        <input type="range" class="slider" id="tx-atten-slider" min="1" max="500" step="1" value="90">
-        <span class="ctrl-max" id="tx-atten-value">9.0%</span>
-      </div>
       </div>
       <button type="button" id="tx-button" class="tx-button" title="Senden/Empfangen umschalten (T-Taste gedrückt halten = Senden)">TX</button>
     </div>
@@ -569,14 +561,22 @@
         </div>
       </label>
     </div>
-    <label id="jitter-row">
-      <span>VoIP Jitter Buffer <span class="ctrl-max" id="jitter-value"></span></span>
-      <div class="level-slider" id="jitter-level-slider">
-        <div class="level-slider-track"></div>
-        <div class="level-slider-fill" id="jitter-fill"></div>
-        <input type="range" id="jitter-slider" min="0" max="3" step="1" value="1">
-      </div>
-    </label>
+    <div class="slider-pair" id="jitter-row">
+      <label>VoIP Jitter Buffer <span class="ctrl-max" id="jitter-value"></span>
+        <div class="level-slider" id="jitter-level-slider">
+          <div class="level-slider-track"></div>
+          <div class="level-slider-fill" id="jitter-fill"></div>
+          <input type="range" id="jitter-slider" min="0" max="3" step="1" value="1">
+        </div>
+      </label>
+      <label data-i18n-title title="Lautstärke-Faktor der Server UDP Paket ans Radio">MIC PCM Scaling Faktor <span class="ctrl-max" id="tx-atten-value"></span>
+        <div class="level-slider">
+          <div class="level-slider-track"></div>
+          <div class="level-slider-fill" id="tx-atten-fill"></div>
+          <input type="range" id="tx-atten-slider" min="1" max="500" step="1" value="90">
+        </div>
+      </label>
+    </div>
     <label class="amp-timeout-row overlay-section-divider" data-i18n-title title="Station automatisch ausschalten bei Nichtnutzung in Minuten">
       AUTO power OFF:
       <input type="number" id="autooff-minutes" min="0" max="999" placeholder="0">

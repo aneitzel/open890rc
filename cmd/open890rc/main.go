@@ -469,17 +469,17 @@ func main() {
 		return nil
 	}
 
-	// TX audio level (Nutzer-Wunsch, 2026-11-29, after comparing a packet
-	// capture of the official Kenwood app's own TX audio against ours):
-	// internal/audio/tx.go's TXAttenuation was a blindly-inherited open890
-	// constant, never actually measured against real hardware/software —
-	// now adjustable live instead of a fixed compile-time value, as a
-	// single global setting (every connected browser's TX audio goes
-	// through the same TXSender, so this can't be per-browser like the
-	// client-side Mic Gain slider). Tenths of a percent of full scale (90 =
-	// 9.0%, the ballpark measured from that capture) is the same unit
-	// SetTXAttenuation (voice message recording's own, ephemeral override)
-	// already used, so both share the exact wire-level meaning.
+	// TX audio level, labeled "MIC PCM Scaling Faktor" in the UI (Nutzer-
+	// Wunsch, 2026-11-29, after comparing a packet capture of the official
+	// Kenwood app's own TX audio against ours): internal/audio/tx.go's
+	// TXAttenuation was a blindly-inherited open890 constant, never actually
+	// measured against real hardware/software — now adjustable live instead
+	// of a fixed compile-time value, as a single global setting (every
+	// connected browser's TX audio goes through the same TXSender, so this
+	// can't be per-browser like the client-side Mic Gain slider). Tenths of
+	// a percent of full scale (90 = 9.0%, the ballpark measured from that
+	// capture). Voice message recording (SetVoiceMsgRecording below) uses
+	// this same value too, instead of its own separate hardcoded level.
 	var txAttenTenths atomic.Int64
 	txAttenTenths.Store(90)
 	if data, ok := cfgStore.Read("txaudio"); ok {
@@ -3763,11 +3763,6 @@ func main() {
 				return fmt.Errorf("not connected to radio")
 			}
 			if !recording {
-				// Back to the user's configured TX level, not the stale
-				// compiled-in TXAttenuation constant SetAttenuation(0)
-				// would fall back to (that default is adjustable now, see
-				// setTxAttenDefault/applyTxAttenDefault above).
-				applyTxAttenDefault()
 				stopCmd, err := cat.EncodeVoiceMsgRecordStop(channel)
 				if err != nil {
 					return err
@@ -3787,12 +3782,6 @@ func main() {
 				return nil // sent after the next connect
 			}
 			return conn.Send(cat.EncodeAudioScope(on))
-		},
-		SetTXAttenuation: func(tenthsPercent int) error {
-			if sender := txm.current(); sender != nil {
-				sender.SetAttenuation(float64(tenthsPercent) / 1000)
-			}
-			return nil
 		},
 		SetTXAttenDefault: setTxAttenDefault,
 		DeleteVoiceMsg: func(channel int) error {

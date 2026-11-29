@@ -2041,23 +2041,6 @@ const pwrSlider = makeSlider(
   (v) => `${v}W`
 );
 
-// TX audio level sent to the radio (Nutzer-Wunsch, 2026-11-29, after a
-// packet capture of the official Kenwood app's own TX audio showed
-// internal/audio/tx.go's TXAttenuation was a blindly-inherited, never-
-// measured constant) — a server-wide setting (setTxAttenDefault in
-// main.go), unlike the per-browser client-side Mic Gain slider in the
-// VoIP overlay: every connected browser's TX audio goes through the same
-// TXSender, so this one knob affects everyone's transmit level, not just
-// this browser's. Value is tenths of a percent of full scale (90 = 9.0%).
-const txAttenThrottle = makeThrottledSender(80);
-const txAttenSlider = makeSlider(
-  "tx-atten-slider",
-  (value) => txAttenThrottle({ type: "setTxAttenDefault", value }),
-  500,
-  "tx-atten-value",
-  (v) => `${(v / 10).toFixed(1)}%`
-);
-
 // The browser-side mic gain (window.hamrcSetMicGain, exported by audio.js,
 // applied locally before the TX audio is sent) lives in the settings
 // overlay's VOIP tab: Nutzer-Wunsch, 2026-10-04. Units there are tenths (10 =
@@ -2980,6 +2963,40 @@ function syncJitterBuffer(state) {
   }
 }
 
+// MIC PCM Scaling Faktor (Nutzer-Wunsch, 2026-11-29, after comparing a packet
+// capture of the official Kenwood app's own TX audio against ours):
+// internal/audio/tx.go's TXAttenuation, how much every outgoing TX sample is
+// scaled down before being sent to the radio's network mic input — a server-
+// wide setting (setTxAttenDefault in main.go), unlike the per-browser
+// client-side Mic Gain slider in the VoIP overlay: every connected browser's
+// TX audio goes through the same TXSender, so this one knob affects
+// everyone's transmit level, not just this browser's. Voice message
+// recording uses this same value too now (no separate hardcoded level).
+// Unlike jitter/VoIP levels above, this isn't a radio command at all (pure
+// local server setting), so it's never disabled for lack of KNS admin.
+const txAttenSlider = document.getElementById("tx-atten-slider");
+const txAttenValueEl = document.getElementById("tx-atten-value");
+const txAttenFillEl = document.getElementById("tx-atten-fill");
+function updateTxAttenLabel() {
+  txAttenValueEl.textContent = `${(Number(txAttenSlider.value) / 10).toFixed(1)}%`;
+  setLevelFill(txAttenFillEl, txAttenSlider);
+}
+let txAttenDragging = false;
+txAttenSlider.addEventListener("pointerdown", () => {
+  txAttenDragging = true;
+});
+txAttenSlider.addEventListener("input", updateTxAttenLabel);
+txAttenSlider.addEventListener("change", () => {
+  txAttenDragging = false;
+  send({ type: "setTxAttenDefault", value: Number(txAttenSlider.value) });
+});
+function syncTxAtten(state) {
+  if (!txAttenDragging && state.txAttenTenths) {
+    txAttenSlider.value = state.txAttenTenths;
+    updateTxAttenLabel();
+  }
+}
+
 // VoIP audio input/output level ("##KN3", Nutzer-Wunsch 2026-10-14): same
 // admin-only-to-set, dimmed-when-not pattern as the jitter buffer above —
 // one slider per side (P1 0/1), sent on release, 0-100, default 49.
@@ -3031,6 +3048,7 @@ function syncVoipLevels(state) {
 // Initial fill width/value text for the HTML defaults (49/49/1), before any
 // state broadcast has arrived to trigger the sync functions above.
 updateJitterLabel();
+updateTxAttenLabel();
 voipInputValueEl.textContent = voipInputSlider.value;
 setLevelFill(voipInputFillEl, voipInputSlider);
 voipOutputValueEl.textContent = voipOutputSlider.value;
@@ -3297,9 +3315,6 @@ const txMsgRecButton = document.getElementById("txmsg-rec-button");
 // recordings made here always use the LAN source (PB5 3), see prepareVoiceMsgRecording
 const TXMSG_REC_SOURCE_LAN = 3;
 const txMsgRemainingEl = document.getElementById("txmsg-remaining");
-// Recording level: fixed 10% (tenths of a percent), found by listening
-// (Nutzer-Wunsch 2026-10-30) - the TX default of 1% is far too quiet here.
-const TXMSG_REC_LEVEL_TENTHS_PERCENT = 100;
 txMsgRecButton.addEventListener("click", async () => {
   const recording = !txMsgRecButton.classList.contains("active");
   const source = TXMSG_REC_SOURCE_LAN;
@@ -3310,9 +3325,8 @@ txMsgRecButton.addEventListener("click", async () => {
     // then the mic streams so the radio's ALC settles, then (400 ms later)
     // the start.
     send({ type: "prepareVoiceMsgRecording", channel: txMsgSelectedChannel, value: source });
-    // recording needs far more level than the 1% a real TX uses; the server
-    // resets it to the default when the recording stops
-    send({ type: "setTxAtten", value: TXMSG_REC_LEVEL_TENTHS_PERCENT });
+    // recording uses the same MIC PCM Scaling Faktor (TXG) as a normal
+    // transmission (Nutzer-Wunsch 2026-11-29) - no separate level anymore.
     txMsgRecMic = true;
     try {
       await syncMicNow();
@@ -4584,13 +4598,6 @@ function applyAmpState(state) {
   ampAutoInput.checked = !!state.ampAuto;
   if (document.activeElement !== ampTxTimeoutInput) ampTxTimeoutInput.value = state.ampTxTimeout || 0;
   if (document.activeElement !== autoOffInput) autoOffInput.value = state.autoOffMinutes || 0;
-  // TX audio level (Nutzer-Wunsch, 2026-11-29): a server-wide setting (see
-  // setTxAttenDefault in main.go), not tied to the PA at all — synced here
-  // anyway since applyAmpState already runs unconditionally on every
-  // broadcast, same as autoOffMinutes right above.
-  if (document.activeElement !== document.getElementById("tx-atten-slider")) {
-    txAttenSlider.applyValue(state.txAttenTenths || 90);
-  }
   PA_MAX_POWER_W = state.ampMaxPowerW || 15;
   if (document.activeElement !== ampMaxPowerInput) ampMaxPowerInput.value = PA_MAX_POWER_W;
   paOn = !!state.ampOn;
@@ -6185,6 +6192,7 @@ function applyState(state) {
   }
   applyAmpState(state);
   syncJitterBuffer(state);
+  syncTxAtten(state);
   syncVoipLevels(state);
   lastState = state;
   watchInfoExpiry();

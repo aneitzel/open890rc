@@ -159,15 +159,10 @@ type Controls struct {
 	DeleteVoiceMsg func(channel int) error
 	// SetAudioScope switches the radio's audio scope stream on/off (cat.EncodeAudioScope).
 	SetAudioScope func(on bool) error
-	// SetTXAttenuation sets the TX audio scale factor in tenths of a percent
-	// (0 = back to the configured default, see SetTXAttenDefault) - used for
-	// voice message recording, which needs far more level than a real
-	// transmission. Ephemeral: not persisted, reverts to the configured
-	// default once recording stops.
-	SetTXAttenuation func(tenthsPercent int) error
 	// SetTXAttenDefault sets the persistent, global TX audio level (tenths
-	// of a percent of full scale) used for every normal transmission by
-	// every connected browser - unlike the per-browser client-side Mic Gain
+	// of a percent of full scale, "MIC PCM Scaling Faktor" in the UI) used
+	// for every transmission by every connected browser, voice message
+	// recording included - unlike the per-browser client-side Mic Gain
 	// slider, this is a single server-wide value, saved across restarts.
 	SetTXAttenDefault func(tenthsPercent int) error
 	// QuickSendVoiceMsg sends a channel without the overlay having been
@@ -723,8 +718,6 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		err = s.controls.PrepareVoiceMsgRecording(msg.Channel, msg.Value)
 	case "setVoiceMsgRecording":
 		err = s.controls.SetVoiceMsgRecording(msg.Channel, msg.Enabled, msg.Value)
-	case "setTxAtten":
-		err = s.controls.SetTXAttenuation(msg.Value)
 	case "setTxAttenDefault":
 		err = s.controls.SetTXAttenDefault(msg.Value)
 	case "deleteVoiceMsg":

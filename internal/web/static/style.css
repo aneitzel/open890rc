@@ -1483,14 +1483,12 @@ main {
 /* Jitter buffer slider: only 4 discrete steps (min=0 max=3), the full-width
    stretch every other overlay slider gets left it needlessly long for how
    little travel it actually has (2026-10-12 user request: "auf halbe
-   Breite des Overlays"). Matches the VoIP Audio Input/Output sliders'
-   own effective width exactly (Nutzer-Wunsch, 2026-10-14: "Länge des
-   Jitter Reglers anpassen auf die gleiche wie die darüber") — each of
-   those is one flex:1 child of a two-column .slider-pair with a 0.75rem
-   gap, i.e. (100% - gap)/2 of the row, not a flat 50%. */
-#jitter-level-slider {
-  width: calc((100% - 0.75rem) / 2);
-}
+   Breite des Overlays"). #jitter-row is now itself a two-column .slider-pair
+   (Nutzer-Wunsch, 2026-11-29: MIC PCM Scaling Faktor moved in next to it),
+   so the jitter label's own flex:1 sizing already halves it — no separate
+   width override needed any more (an earlier one here would now halve an
+   already-halved label down to a quarter).
+*/
 
 /* Without this, the rule above (a class + element selector) outranks the
    browser's own bare [hidden] rule and silently cancels it — a row set
@@ -1961,9 +1959,12 @@ main {
    everyone (not hidden — Nutzer-Wunsch, 2026-10-14, replacing jitter-row's
    earlier "hidden unless admin" with the same dimmed-but-visible treatment
    as the new level sliders) but dimmed and undraggable without a KNS admin
-   login, same 0.4 opacity convention as #pa-row button:disabled. */
+   login, same 0.4 opacity convention as #pa-row button:disabled. Targets the
+   specific label, not the whole #jitter-row (Nutzer-Wunsch, 2026-11-29: the
+   MIC PCM Scaling Faktor slider sharing that row is a plain local server
+   setting, not a radio command, so it must stay usable without admin). */
 #voip-level-row label:has(input:disabled),
-#jitter-row:has(input:disabled) {
+#jitter-row label:has(input:disabled) {
   opacity: 0.4;
 }
 
@@ -4965,12 +4966,8 @@ main.booting {
 .left-stack, .left-sliders { display: contents; }
 /* NOTCH slider row (desktop only, below PWR in the right slider block). */
 .notch-row { display: none; }
-/* TXG slider row (desktop only, below NCH in the right slider block — Nutzer-Wunsch
-   2026-11-29: new GUI controls default to desktop-only unless explicitly asked for mobile). */
-.txg-row { display: none; }
 @media (min-width: 800px) {
   .notch-row { display: flex; }
-  .txg-row { display: flex; }
   /* AF/SQL (app.js relocateAfSqlForLayout) sit at the top of the cell under the meter, the ANT 1 rows at its
      bottom (Nutzer-Wunsch 2026-11-01: the sliders were far too low, right above the buttons). The wrapper
      takes over the grid cell the ANT 1 row had. */
