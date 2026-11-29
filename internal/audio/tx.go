@@ -23,13 +23,16 @@ const (
 
 	// TXAttenuation scales each sample down before sending: the radio's mic
 	// input expects a much lower amplitude than a full-scale PCM signal.
-	// Matches open890's own factor exactly. Diagnosing what first looked
-	// like a level problem (crackle/dropouts) took a long detour through
-	// this value before landing on the real cause — real mic input clipping
-	// in the browser capture path, since fixed with a proper gain/limiter
-	// stage there (see audio.js, ensureMicCapture) — so there's no reason
-	// left to deviate from open890's own calibration here.
-	TXAttenuation = 0.01
+	// Open890's own factor (0.01) turned out, on comparison against a
+	// packet capture of the official Kenwood ARCP-890 app's own TX audio
+	// (2026-11-29), to be far too conservative: the real app's own speech
+	// peaks sit around 9% of full scale (-20.7 dBFS), not 1%. Raised to
+	// match that measured ballpark -- not an exact derivation (we don't
+	// know the official app's own internal gain staging before this
+	// point, only its wire-level output), but a real, evidence-based
+	// starting point instead of a blindly inherited guess. Needs a live
+	// on-air retest.
+	TXAttenuation = 0.09
 
 	// txSrcPort is the local UDP port TX audio is sent from — matches
 	// open890's own choice; whether the radio actually requires this
@@ -111,14 +114,27 @@ func (t *TXSender) Send(samples []int16) error {
 	t.seq++
 
 	for i, s := range samples {
-		// Rounded, not truncated: attenuating by ~0.01 already leaves only
-		// ~6-7 bits of the original 16-bit resolution, so truncating toward
-		// zero on top of that (open890's own approach, via Elixir's `trunc`)
-		// adds avoidable quantization distortion in an already narrow range
-		// — round-to-nearest at least uses that narrow range as accurately
-		// as possible.
+		// Rounded, not truncated: attenuating by ~0.01-0.1 already leaves
+		// only a fraction of the original 16-bit resolution, so truncating
+		// toward zero on top of that (open890's own approach, via Elixir's
+		// `trunc`) adds avoidable quantization distortion in an already
+		// narrow range — round-to-nearest at least uses that narrow range
+		// as accurately as possible.
+		//
+		// Little-endian, plain signed 16-bit PCM (NOT the +32768 unsigned
+		// offset-binary big-endian encoding open890/this file used before,
+		// 2026-11-29) -- a packet capture of the official Kenwood ARCP-890
+		// app's own TX audio showed this is what the radio actually expects
+		// on the wire: only this byte order + sign convention decoded into
+		// a smooth, continuous waveform; big-endian and/or the +32768
+		// offset both produced wild sample-to-sample swings between
+		// near-opposite extremes on the same real capture, consistent with
+		// this having been the real cause of "quiet-to-scratchy" TX audio,
+		// not (only) a quantization/headroom problem. The RTP header
+		// fields (seq, timestamp, SSRC) stay big-endian, matching the
+		// capture exactly; only the sample payload changes here.
 		scaled := int32(math.Round(float64(s) * atten))
-		binary.BigEndian.PutUint16(packet[rtpHeaderSize+i*2:], uint16(scaled+32768))
+		binary.LittleEndian.PutUint16(packet[rtpHeaderSize+i*2:], uint16(int16(scaled)))
 	}
 
 	_, err := t.conn.Write(packet)
