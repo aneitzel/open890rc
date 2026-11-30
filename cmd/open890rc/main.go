@@ -3884,6 +3884,30 @@ func main() {
 		func() ([]byte, bool) { return cfgStore.Read("chat") },
 		func(data []byte) error { return cfgStore.Write("chat", data) },
 	)
+	// FT8 own-station locator (Nutzer-Wunsch 2026-11-30): survives restarts,
+	// same config.Store pattern as everything else kept in
+	// open890rc-config.json.
+	srv.SetFT8LocatorStore(
+		func() (string, bool) {
+			data, ok := cfgStore.Read("ft8")
+			if !ok {
+				return "", false
+			}
+			var c struct {
+				Locator string `json:"locator"`
+			}
+			if json.Unmarshal(data, &c) != nil || c.Locator == "" {
+				return "", false
+			}
+			return c.Locator, true
+		},
+		func(loc string) error {
+			data, _ := json.Marshal(struct {
+				Locator string `json:"locator"`
+			}{loc})
+			return cfgStore.Write("ft8", data)
+		},
+	)
 
 	// Graceful shutdown on Ctrl-C/SIGTERM. Without this, killing the process
 	// (there was no signal handling at all before) leaves the OS to just

@@ -2,7 +2,12 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
 
+	"open890rc/internal/cat"
 	"open890rc/internal/ft8dec"
 )
 
@@ -17,18 +22,149 @@ func (s *Server) ft8Enabled() bool {
 	return s.ft8 != nil && s.ft8.Enabled()
 }
 
-// setFT8 switches the decoder on/off; a change starts a fresh history (it
-// belongs to one run of the decoder, same as open705's own setFT8).
+// ft8Bands: the FT8 dial frequencies (USB, WSJT-X defaults), with the range
+// of the amateur band each one stands for -- ported from open705's own
+// ft8Bands/ft8Dial/SetFT8Mode/RestoreFT8Mode (Rig.SetFT8Mode there), trimmed
+// to the bands the TS-890 actually covers (HF + 6 m, no VHF/UHF).
+var ft8Bands = []struct{ lo, hi, dial int }{
+	{1_800_000, 2_000_000, 1_840_000},
+	{3_500_000, 4_000_000, 3_573_000},
+	{5_250_000, 5_450_000, 5_357_000},
+	{7_000_000, 7_300_000, 7_074_000},
+	{10_100_000, 10_150_000, 10_136_000},
+	{14_000_000, 14_350_000, 14_074_000},
+	{18_068_000, 18_168_000, 18_100_000},
+	{21_000_000, 21_450_000, 21_074_000},
+	{24_890_000, 24_990_000, 24_915_000},
+	{28_000_000, 29_700_000, 28_074_000},
+	{50_000_000, 54_000_000, 50_313_000},
+}
+
+// ft8Dial returns the FT8 dial frequency of the amateur band hz lies in
+// (false outside those bands, e.g. a broadcast or out-of-band frequency --
+// left alone, same as open705's own ft8Dial).
+func ft8Dial(hz int) (int, bool) {
+	for _, b := range ft8Bands {
+		if hz >= b.lo && hz <= b.hi {
+			return b.dial, true
+		}
+	}
+	return 0, false
+}
+
+// ft8SavedState is the radio state SetFT8 remembers before switching into
+// USB-D, for ft8RestoreRadioMode to put back.
+type ft8SavedState struct {
+	hz   int
+	mode string
+}
+
+// setFT8 switches the decoder on/off and, going with it, the radio: on,
+// USB-D at the FT8 dial frequency of the current band (Nutzer-Wunsch,
+// 2026-11-30, ported from open705's SetFT8Mode); off, back to whatever
+// frequency/mode it was on before (RestoreFT8Mode) -- unlike open705, there
+// is no separate "DATA" bit to set here, the TS-890's own OM command already
+// has USB-D as its own distinct mode code (cat.EncodeMode). A change starts
+// a fresh decode history too (it belongs to one run of the decoder, same as
+// open705's own setFT8).
 func (s *Server) setFT8(on bool) {
-	if s.ft8 == nil {
+	if s.ft8 == nil || s.ft8.Enabled() == on {
 		return
 	}
-	if s.ft8.Enabled() != on {
+	if on {
 		s.ft8Mu.Lock()
 		s.ft8Hist = nil
 		s.ft8Mu.Unlock()
+		s.ft8ApplyRadioMode()
+	} else {
+		s.ft8RestoreRadioMode()
 	}
 	s.ft8.SetEnabled(on)
+}
+
+// ft8ApplyRadioMode saves the current frequency/mode (unless already in
+// USB-D -- pressing the FT8 button again keeps the first saved state, same
+// as open705) and tunes to USB-D at the current band's FT8 dial frequency.
+func (s *Server) ft8ApplyRadioMode() {
+	if s.controls.SetFrequency == nil || s.controls.SetMode == nil || s.state == nil {
+		return
+	}
+	snap := s.state.Snapshot()
+	hz := snap.VFOAHz
+	if s.state.ActiveVFO() == cat.VFOB {
+		hz = snap.VFOBHz
+	}
+	s.ft8Mu.Lock()
+	if s.ft8Saved == nil && snap.Mode != "" && snap.Mode != "USB-D" {
+		s.ft8Saved = &ft8SavedState{hz: hz, mode: snap.Mode}
+	}
+	s.ft8Mu.Unlock()
+	if dial, ok := ft8Dial(hz); ok && dial != hz {
+		if err := s.controls.SetFrequency(dial); err != nil {
+			log.Printf("web: ft8: setting frequency: %v", err)
+		}
+	}
+	if err := s.controls.SetMode("USB-D"); err != nil {
+		log.Printf("web: ft8: setting mode: %v", err)
+	}
+}
+
+// ft8RestoreRadioMode puts frequency and mode back to what they were before
+// the FT8 button (nothing if there is nothing saved, e.g. the radio was
+// already in USB-D when it was pressed).
+func (s *Server) ft8RestoreRadioMode() {
+	s.ft8Mu.Lock()
+	p := s.ft8Saved
+	s.ft8Saved = nil
+	s.ft8Mu.Unlock()
+	if p == nil {
+		return
+	}
+	if p.hz > 0 && s.controls.SetFrequency != nil {
+		if err := s.controls.SetFrequency(p.hz); err != nil {
+			log.Printf("web: ft8: restoring frequency: %v", err)
+		}
+	}
+	if p.mode != "" && s.controls.SetMode != nil {
+		if err := s.controls.SetMode(p.mode); err != nil {
+			log.Printf("web: ft8: restoring mode: %v", err)
+		}
+	}
+}
+
+// SetFT8LocatorStore wires persistence for the own-station locator (its own
+// section of open890rc-config.json, see cmd/open890rc/main.go) -- same load-
+// once/save-on-change pattern as SetChatStore in chat.go. load's second
+// return is false when nothing was saved yet (the locator just stays "").
+func (s *Server) SetFT8LocatorStore(load func() (string, bool), save func(string) error) {
+	if loc, ok := load(); ok && s.ft8 != nil {
+		s.ft8.SetLocator(loc)
+	}
+	s.ft8LocatorSave = save
+}
+
+// handleFT8Cty: POST replaces the FT8 decoder's country lookup (cty.dat) for
+// as long as this process keeps running, with the raw body of an uploaded
+// file in the same format (see ft8dec.ReloadCountryData's own comment on why
+// this can never be a permanent/on-disk replacement). Admin only (see the
+// route), same reasoning as the user-management/chat-enabled endpoints: a
+// global change every browser's decode output depends on.
+func (s *Server) handleFT8Cty(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<20)) // cty.dat itself is about 100 KB; 8 MB is generous headroom
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Datei konnte nicht gelesen werden: " + err.Error()})
+		return
+	}
+	n, err := ft8dec.ReloadCountryData(string(body))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("Datei sieht nicht wie eine cty.dat aus: %v", err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": n})
 }
 
 // FT8Feed hands one RX audio packet (raw little-endian 16-bit PCM, the same
@@ -79,9 +215,14 @@ func (s *Server) pushFT8(sl ft8dec.Slot) {
 	s.hub.Broadcast(payload)
 }
 
-// ft8StatePayload reports whether the decoder is on, for a newly connected client.
+// ft8StatePayload reports whether the decoder is on and the configured
+// locator, for a newly connected client's settings window.
 func (s *Server) ft8StatePayload() []byte {
-	b, _ := json.Marshal(map[string]any{"type": "ft8State", "enabled": s.ft8Enabled()})
+	locator := ""
+	if s.ft8 != nil {
+		locator = s.ft8.Locator()
+	}
+	b, _ := json.Marshal(map[string]any{"type": "ft8State", "enabled": s.ft8Enabled(), "locator": locator})
 	return b
 }
 

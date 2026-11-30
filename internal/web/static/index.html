@@ -495,6 +495,13 @@
           <span id="ft8-status" class="chat-online"></span>
           <button type="button" id="ft8-min" class="chat-min" title="Verkleinern">&minus;</button>
         </div>
+        <div class="ft8-cols">
+          <span class="r">SNR</span>
+          <span class="r">Hz</span>
+          <span class="txt">Nachricht</span>
+          <span class="country">Land</span>
+          <span class="r">km</span>
+        </div>
         <div id="ft8-log" class="chat-log ft8-log"></div>
       </div>
     </div>
@@ -1036,6 +1043,34 @@
     </div>
     <div class="overlay-actions">
       <button type="button" id="nb-overlay-close">Schliessen</button>
+    </div>
+  </div>
+</div>
+
+<!-- FT8 settings (lange Druck auf den FT8-Button, Nutzer-Wunsch 2026-11-30):
+     Fenster-Transparenz (rein browserseitig, style.css opacity auf .ft8),
+     eigener Locator (global, für die Entfernungsanzeige im Decoder, ft8dec.go)
+     und Import einer neuen Länder-Datenbank (cty.dat-Format, admin-only
+     Upload, nur im Arbeitsspeicher des laufenden Prozesses - ein Neustart
+     geht wieder auf die eingebaute Datei zurück, siehe ReloadCountryData). -->
+<div id="ft8-settings-overlay" class="overlay" hidden>
+  <div class="overlay-panel">
+    <h2>FT8 Einstellungen</h2>
+    <label>
+      <span>Transparenz Fenster <span class="ctrl-max" id="ft8-opacity-value"></span></span>
+      <input type="range" class="slider" id="ft8-opacity-slider" min="20" max="100" step="5" value="100">
+    </label>
+    <label>
+      <span>Eigener Locator</span>
+      <input type="text" id="ft8-locator-input" maxlength="6" placeholder="z.B. JN47" autocapitalize="characters" autocomplete="off" spellcheck="false">
+    </label>
+    <label title="cty.dat-Format (Amateur Radio Country Files von AD1C) - nur im Arbeitsspeicher, geht beim Neustart des Servers wieder auf die eingebaute Datei zurück">
+      <span>Länder-DB importieren</span>
+      <input type="file" id="ft8-cty-file" accept=".dat,.txt,text/plain">
+    </label>
+    <div id="ft8-cty-status" class="overlay-status"></div>
+    <div class="overlay-actions">
+      <button type="button" id="ft8-settings-close">Schliessen</button>
     </div>
   </div>
 </div>

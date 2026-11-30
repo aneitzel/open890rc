@@ -6750,7 +6750,7 @@ function connect() {
       return;
     }
     if (data.type === "ft8State") {
-      ft8ApplyState(!!data.enabled);
+      ft8ApplyState(!!data.enabled, data.locator || "");
       return;
     }
     if (data.type === "ft8History") {
@@ -7119,14 +7119,15 @@ function ft8LineEl(l) {
   const d = document.createElement("div");
   d.className = "ft8-line" + (/^CQ\b/.test(l.text) ? " cq" : "");
   // columns: SNR, Hz (audio offset within the passband), the message itself,
-  // country of the sender (cty.dat, server-side) - own-locator distance
-  // (open705 also has a "km" column) left out, this project has no station
-  // locator setting to measure it from.
+  // country of the sender (cty.dat, server-side), distance from the own
+  // locator (FT8 settings, long press on the FT8 button) - 0/unknown shows
+  // as blank, same as open705's own km column.
   const cells = [
     [String(l.snr), "r"],
     [String(Math.round(l.hz)), "r"],
     [l.text, "txt"],
     [l.country || "", "country"],
+    [l.km ? `${l.km} km` : "", "r"],
   ];
   for (const [t, cls] of cells) {
     const s = document.createElement("span");
@@ -7179,8 +7180,12 @@ function ft8ApplyOpen() {
 }
 // Switched on/off for everybody (setFt8 in web.go); the window opens the
 // first time it comes on (same idea as chat auto-reopening for a message)
-// and closes when switched off, same as open705's own setFt8State.
-function ft8ApplyState(on) {
+// and closes when switched off, same as open705's own setFt8State. locator
+// is global too (every browser's settings window shows the same value) -
+// never overwritten while this browser's own settings overlay has focus in
+// the field (same "don't fight what the user is typing" guard the chat/
+// frequency inputs use).
+function ft8ApplyState(on, locator) {
   ft8On = on;
   ft8Button.classList.toggle("active", on);
   ft8El.hidden = !on;
@@ -7194,6 +7199,9 @@ function ft8ApplyState(on) {
     ft8Open = false;
   }
   ft8ApplyOpen();
+  if (document.activeElement !== document.getElementById("ft8-locator-input")) {
+    document.getElementById("ft8-locator-input").value = locator;
+  }
 }
 // keep the window inside the waterfall area (window resized, panel opened/dragged near the edge)
 function ft8Clamp() {
@@ -7297,6 +7305,82 @@ new ResizeObserver(() => {
 window.addEventListener("resize", ft8Clamp);
 ft8Button.addEventListener("click", () => send({ type: "setFt8", enabled: !ft8On }));
 ft8ApplyOpen();
+
+// FT8 settings (long press on the FT8 button, Nutzer-Wunsch 2026-11-30):
+// window transparency (purely local to this browser, like the Mic Gain
+// slider - no WS round trip), own-station locator (global, sent to the
+// server as soon as it's typed/committed) and a country-DB (cty.dat format)
+// upload, admin only (the endpoint itself enforces that; everybody else just
+// gets an error back if they try). onLongPress (used throughout this file
+// already, e.g. PROC/TX EQ/RX EQ) swallows the click that follows, so a
+// normal short click still only toggles the decoder.
+const ft8SettingsOverlay = document.getElementById("ft8-settings-overlay");
+const ft8OpacitySlider = document.getElementById("ft8-opacity-slider");
+const ft8OpacityValueEl = document.getElementById("ft8-opacity-value");
+const ft8LocatorInput = document.getElementById("ft8-locator-input");
+const ft8CtyFileInput = document.getElementById("ft8-cty-file");
+const ft8CtyStatusEl = document.getElementById("ft8-cty-status");
+const FT8_OPACITY_KEY = "open890rc.ft8Opacity";
+function ft8ApplyOpacity(pct) {
+  ft8Panel.style.opacity = pct / 100;
+  ft8OpacityValueEl.textContent = `${pct}%`;
+}
+let ft8OpacityPct = 100;
+try {
+  const v = Number(localStorage.getItem(FT8_OPACITY_KEY));
+  if (Number.isFinite(v) && v >= 20 && v <= 100) ft8OpacityPct = v;
+} catch (e) {
+  // default (100%)
+}
+ft8OpacitySlider.value = ft8OpacityPct;
+ft8ApplyOpacity(ft8OpacityPct);
+ft8OpacitySlider.addEventListener("input", () => {
+  ft8OpacityPct = Number(ft8OpacitySlider.value);
+  ft8ApplyOpacity(ft8OpacityPct);
+  try {
+    localStorage.setItem(FT8_OPACITY_KEY, String(ft8OpacityPct));
+  } catch (e) {
+    // the slider still works, just won't persist
+  }
+});
+function ft8LocatorCommit() {
+  const v = ft8LocatorInput.value.trim().toUpperCase();
+  ft8LocatorInput.value = v;
+  send({ type: "setFt8Locator", text: v });
+}
+ft8LocatorInput.addEventListener("blur", ft8LocatorCommit);
+ft8LocatorInput.addEventListener("keydown", (e) => {
+  e.stopPropagation(); // typing must not trigger the letter shortcuts (F/R/T/A/N/P)
+  if (e.key === "Enter") ft8LocatorInput.blur();
+});
+ft8CtyFileInput.addEventListener("change", async () => {
+  const file = ft8CtyFileInput.files[0];
+  if (!file) return;
+  ft8CtyStatusEl.textContent = "Lade hoch ...";
+  ft8CtyStatusEl.classList.remove("error");
+  try {
+    const r = await fetch("/api/ft8-cty", { method: "POST", headers: { "X-Requested-With": "open890rc" }, body: file });
+    const data = await r.json();
+    if (!r.ok || data.error) throw new Error(data.error || `Fehler ${r.status}`);
+    ft8CtyStatusEl.textContent = `${data.entries} Einträge geladen (nur für diese Laufzeit, siehe Hinweistext oben).`;
+  } catch (e) {
+    ft8CtyStatusEl.textContent = e.message || String(e);
+    ft8CtyStatusEl.classList.add("error");
+  }
+  ft8CtyFileInput.value = "";
+});
+function openFt8Settings() {
+  ft8CtyStatusEl.textContent = "";
+  ft8CtyStatusEl.classList.remove("error");
+  ft8SettingsOverlay.hidden = false;
+}
+onLongPress(ft8Button, openFt8Settings);
+document.getElementById("ft8-settings-close").addEventListener("click", () => {
+  ft8SettingsOverlay.hidden = true;
+});
+ft8SettingsOverlay.addEventListener("click", (e) => {
+  if (e.target === ft8SettingsOverlay) ft8SettingsOverlay.hidden = true;
+});
 
 // ---- Access control ------------------------------------------------------
 // Browsers on the local network need no login and are admins (USER button for the

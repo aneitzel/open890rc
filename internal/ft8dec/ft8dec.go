@@ -89,6 +89,14 @@ func (d *Decoder) SetLocator(loc string) {
 	d.mu.Unlock()
 }
 
+// Locator returns the own station locator currently set (for a newly
+// connected browser's settings window, see ft8StatePayload in internal/web).
+func (d *Decoder) Locator() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.locator
+}
+
 // annotate adds distance and direction to the lines of a slot and remembers the locators for later messages of the same station.
 func (d *Decoder) annotate(lines []Line) {
 	d.mu.Lock()

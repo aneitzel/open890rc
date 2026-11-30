@@ -5546,23 +5546,43 @@ main.controls-off #scope-toggle-button.active {
 .ft8-log {
   font-variant-numeric: tabular-nums;
 }
+/* .ft8-cols (the fixed header row, just above .ft8-log) shares the exact
+   same column classes/widths as .ft8-line (one row per decoded message), so
+   the two line up — same reasoning as .ascope's filter overlay matching its
+   axis. */
+.ft8-cols,
 .ft8-line {
   display: flex;
   gap: 0.6rem;
 }
+.ft8-cols {
+  flex: none;
+  padding: 0.2rem 0.6rem 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.45);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.ft8-cols .r,
 .ft8-line .r {
   flex: none;
   min-width: 2.6em;
   text-align: right;
   color: rgba(255, 255, 255, 0.55);
 }
+.ft8-cols .txt,
 .ft8-line .txt {
   flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.ft8-cols .country,
 .ft8-line .country {
   flex: none;
+  width: 6.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: rgba(255, 255, 255, 0.45);
 }
 .ft8-line.cq .txt {

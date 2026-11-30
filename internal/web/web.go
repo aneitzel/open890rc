@@ -243,9 +243,11 @@ type Server struct {
 	txOwner     *websocket.Conn // TX audio socket currently feeding the sender
 	txOwnerLast time.Time
 
-	ft8    *ft8dec.Decoder // ft8.go; nil-safe (FT8Feed/ft8Enabled check)
-	ft8Mu  sync.Mutex
-	ft8Hist []ft8dec.Slot // slots decoded since the decoder was last switched on, for a browser that joins later
+	ft8            *ft8dec.Decoder // ft8.go; nil-safe (FT8Feed/ft8Enabled check)
+	ft8Mu          sync.Mutex
+	ft8Hist        []ft8dec.Slot      // slots decoded since the decoder was last switched on, for a browser that joins later
+	ft8Saved       *ft8SavedState     // frequency/mode from before the FT8 button, for ft8RestoreRadioMode; nil = nothing to restore
+	ft8LocatorSave func(string) error // persists the own-station locator (SetFT8LocatorStore), nil before it's wired
 }
 
 // clientIdleRestoreDelay is the grace period after the last /ws client
@@ -516,6 +518,21 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		s.setFT8(msg.Enabled)
 		s.hub.Broadcast(s.ft8StatePayload())
 		return
+	case "setFt8Locator":
+		// Own station locator (Nutzer-Wunsch 2026-11-30), for the FT8
+		// decoder's distance-from-sender annotation (ft8dec.Decoder.annotate)
+		// - global, not per-browser, same as the decoder itself, so every
+		// connected browser's settings window gets the new value too.
+		if s.ft8 != nil {
+			s.ft8.SetLocator(msg.Text)
+		}
+		if s.ft8LocatorSave != nil {
+			if err := s.ft8LocatorSave(msg.Text); err != nil {
+				log.Printf("web: saving FT8 locator: %v", err)
+			}
+		}
+		s.hub.Broadcast(s.ft8StatePayload())
+		return
 	case "rxTrim":
 		// The browser's RX audio ring buffer dropped its oldest samples because
 		// the backlog ran past its limit (see pcm-player-processor.js): logged so
@@ -779,6 +796,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/users", requireAdmin(handleUsers))
 	mux.HandleFunc("/api/login-message", requireAdmin(handleLoginMessage))
 	mux.HandleFunc("/api/chat-enabled", requireAdmin(s.handleChatEnabled))
+	mux.HandleFunc("/api/ft8-cty", requireAdmin(s.handleFT8Cty))
 	mux.HandleFunc("/debug-ws", handleDebugWS)
 	return mux
 }
