@@ -1054,13 +1054,24 @@
   // 5: 0.5), the left half negative, the right half positive. Values only. Shown with the
   // spectrum; rebuilt when the span changes.
   const scaleEl = document.getElementById("wf-scale");
+  // "Grid 10.0k" in the toolbar above the spectrum (Nutzer-Wunsch,
+  // 2026-11-30, ported from open705's own scope title bar) — same distance
+  // the scale strip below already shows per division, just as compact text
+  // instead of an axis. Same show/hide and rebuild-only-on-span-change gate
+  // as that scale strip, since both describe the same span.
+  const gridInfoEl = document.getElementById("scope-grid-info");
   let scaleSpanBuilt = 0;
   function syncScale() {
     const show = scopeEnabled && !!spanHz;
     scaleEl.style.visibility = show ? "visible" : "hidden"; // hidden, not removed: no layout jump
+    if (gridInfoEl) gridInfoEl.style.visibility = show ? "visible" : "hidden";
     if (!show || spanHz === scaleSpanBuilt) return;
     scaleSpanBuilt = spanHz;
     const stepKHz = spanHz / 10 / 1000;
+    if (gridInfoEl) {
+      const stepHz = spanHz / 10;
+      gridInfoEl.textContent = "Grid " + (stepHz >= 1000 ? Number((stepHz / 1000).toFixed(2)) + "k" : Math.round(stepHz));
+    }
     scaleEl.replaceChildren();
     for (let k = -5; k <= 5; k++) {
       const v = k * stepKHz;

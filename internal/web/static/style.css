@@ -527,8 +527,23 @@ main {
   margin-top: 0.3rem;
 }
 
-.scope-level-slider {
-  max-width: 110px;
+/* Half as wide (Nutzer-Wunsch, 2026-11-30: "der slider fürs manuelle
+   einstellen des spektrums muss nicht so breit sein, die hälfte reicht") —
+   was 110px. Combined with .dual-slider (both classes sit on the same
+   element) for specificity: .dual-slider's own max-width:255px (defined
+   later in this file) otherwise wins a same-specificity tie by source
+   order alone, the same trap found earlier with the FT8 "Land" column. */
+.dual-slider.scope-level-slider {
+  max-width: 55px;
+}
+/* "Grid 10.0k" (Nutzer-Wunsch, 2026-11-30, ported from open705's scope
+   title bar) — the distance between the spectrum's own vertical grid
+   lines, set by waterfall.js's syncScale. Same font-size/colour/no-wrap
+   convention as .scope-auto-label right next to it. */
+.scope-grid-info {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .scope-auto-label {
