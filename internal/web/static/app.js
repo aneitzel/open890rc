@@ -7249,10 +7249,12 @@ for (const col of Object.keys(FT8_COL_W_MIN)) {
 }
 for (const handle of document.querySelectorAll(".ft8-col-resize")) {
   const col = handle.dataset.resize;
-  // The handle's OWN parent is the column to its left (the fixed anchor,
-  // e.g. "snr" for the handle that resizes "hz") - the column it actually
-  // resizes is a DIFFERENT element, looked up by data-resize, not by DOM
-  // position.
+  // Classic convention (Nutzer-Wunsch, 2026-11-30, settled after trying the
+  // opposite first): the handle lives inside the column it resizes itself,
+  // at that column's own right edge - handle.dataset.resize always equals
+  // the class of handle.parentElement here, but looked up independently
+  // (not via parentElement) anyway so this keeps working if that ever
+  // changes again.
   // Every resizable column's header span already carries a class matching
   // its own name (snr/hz/txt/country/km) - using that instead of data-col
   // (which "txt" never had, since it isn't sortable) means a lookup like

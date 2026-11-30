@@ -498,23 +498,26 @@
         <!-- Click a column to sort by it (Nutzer-Wunsch 2026-11-30, "genau wie in
              open705"), see app.js's FT8_SORT/ft8Cmp/ft8Render; "Nachricht" itself
              isn't sortable, same as open705's own FT8_SORT. -->
-        <!-- Each handle sits at a column boundary and resizes the column to ITS
-             RIGHT, with the column to its left staying fixed (Nutzer-Wunsch,
-             2026-11-30: the handle between SNR/Hz should push Hz away from SNR,
-             not resize SNR itself; then "zw Hz/Nachricht fehlt ein Slider" —
-             every boundary gets one, "Nachricht" included, which is why it has
-             its own fixed/adjustable width below instead of auto-filling) — so
-             a handle physically sits as the LAST child of the column to ITS
-             LEFT, but its data-resize names the column to the right. SNR itself
-             and the last column (km) have nothing further left/right to anchor
-             a handle against, so they are sized only as a side effect of their
-             neighbours, not directly. -->
+        <!-- Each handle sits at the RIGHT edge of the column it resizes itself
+             (Nutzer-Wunsch, 2026-11-30, after trying the opposite convention
+             first: "wenn ich den slider rechts von Hz schiebe, erwarte ich
+             dass Hz breiter wird" / "rechts von Nachricht muss der slider die
+             spalte Nachricht in der Breite ändern") — the classic column-
+             resize convention, same as every spreadsheet. SNR itself gets no
+             handle at all: it's the fixed starting point everything else is
+             measured away from (Nutzer-Wunsch: "diese [Hz] dann weiter von
+             SNR wegschieben lassen" — growing Hz via Hz's own handle already
+             achieves that, with SNR simply never touched). "Nachricht" has
+             its own fixed/adjustable width below instead of auto-filling, so
+             it can have a handle like the others. km's own trailing handle
+             pushes nothing (last column), which is fine — it still grows the
+             window's own content width, same as any of the others. -->
         <div id="ft8-cols" class="ft8-cols">
-          <span class="snr sortable" data-col="snr">SNR<span class="ft8-col-resize" data-resize="hz"></span></span>
-          <span class="hz sortable" data-col="hz">Hz<span class="ft8-col-resize" data-resize="txt"></span></span>
-          <span class="txt" data-col="txt">Nachricht<span class="ft8-col-resize" data-resize="country"></span></span>
-          <span class="country sortable" data-col="country">Land<span class="ft8-col-resize" data-resize="km"></span></span>
-          <span class="km sortable" data-col="km">km</span>
+          <span class="snr sortable" data-col="snr">SNR</span>
+          <span class="hz sortable" data-col="hz">Hz<span class="ft8-col-resize" data-resize="hz"></span></span>
+          <span class="txt" data-col="txt">Nachricht<span class="ft8-col-resize" data-resize="txt"></span></span>
+          <span class="country sortable" data-col="country">Land<span class="ft8-col-resize" data-resize="country"></span></span>
+          <span class="km sortable" data-col="km">km<span class="ft8-col-resize" data-resize="km"></span></span>
         </div>
         <div id="ft8-log" class="chat-log ft8-log"></div>
       </div>

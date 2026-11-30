@@ -5577,17 +5577,17 @@ main.controls-off #scope-toggle-button.active {
   color: rgba(255, 255, 255, 0.45);
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
-/* Column widths as CSS variables (Nutzer-Wunsch, 2026-11-30: "Länderspalte
-   breiter machen, oder besser die Spaltenbreite anpassbar machen", then
-   "zw Hz/Nachricht fehlt ein Slider, geh alle Slider nochmal durch") — every
-   boundary between two columns gets a handle now, "Nachricht" (txt)
-   included: it is a plain fixed-width column like the other four (flex: 0 0
-   var(...)), not an auto-filling flex:1 1 auto one any more, so both
-   "resize this column" and "anchor the next handle on this column's edge"
-   make sense for it the same way they do for snr/hz/country/km. Set here as
-   defaults, overridden per-column by app.js's drag handles (inline style on
-   #ft8 itself so both the header and every log line read the same value)
-   and persisted per browser in localStorage. */
+/* Column widths as CSS variables (Nutzer-Wunsch, 2026-11-30, settled after a
+   couple of rounds: "Länderspalte breiter machen, oder besser die
+   Spaltenbreite anpassbar machen" → "slider rechts von Hz ... erwarte ich
+   dass Hz breiter wird") — each column has its own handle at its own right
+   edge (classic spreadsheet convention), including "Nachricht" (txt): it is
+   a plain fixed-width column like the other four (flex: 0 0 var(...)), not
+   an auto-filling flex:1 1 auto one any more, so it can have a handle the
+   same way snr/hz/country/km do. Set here as defaults, overridden per-column
+   by app.js's drag handles (inline style on #ft8 itself so both the header
+   and every log line read the same value) and persisted per browser in
+   localStorage. SNR has no handle (see index.html's comment on #ft8-cols). */
 .ft8 {
   --ft8-w-snr: 32px;
   --ft8-w-hz: 42px;
@@ -5644,16 +5644,16 @@ main.controls-off #scope-toggle-button.active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Drag handle at the right edge of every resizable header cell except km
-   (the last column, nothing further right to anchor against). The header
-   cell itself needs position:relative for this absolute handle to anchor
-   to; sits slightly outside the cell's own box (right: -0.5rem) so it
-   straddles the gap between columns, same idea as a spreadsheet's
+/* Drag handle at the right edge of every resizable header cell except SNR
+   (no handle at all there, see index.html's comment on #ft8-cols). The
+   header cell itself needs position:relative for this absolute handle to
+   anchor to; sits slightly outside the cell's own box (right: -0.5rem) so
+   it straddles the gap between columns, same idea as a spreadsheet's
    column-border drag target. */
-.ft8-cols .snr,
 .ft8-cols .hz,
 .ft8-cols .txt,
-.ft8-cols .country {
+.ft8-cols .country,
+.ft8-cols .km {
   position: relative;
 }
 .ft8-col-resize {
