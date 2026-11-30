@@ -999,6 +999,58 @@ main {
   font-weight: 600;
   fill: #d8c9a0;
 }
+/* Third desktop meter view (Nutzer-Wunsch 2026-11-30): open705's own color
+   scheme for the exact same needle SVG/mechanics — open705 adapted this
+   gauge from open890rc for the IC-705, recoloring the TS-890's yellow/orange
+   dial to white/red (as on a real IC-7610/IC-705 display) and swapping the
+   orange needle/cream dBm text for grey/blue. Scoped under .meter-skin-705
+   (toggled by app.js's setDesktopMeterView) so the default "analog" view is
+   untouched; these selectors have one more class each than the plain
+   .m-yellow/.m-orange/.analog-* rules above, so they win regardless of
+   source order. cloneNode(true) in openMeterOverlay copies this class onto
+   the zoomed copy too, so the overlay matches whichever skin is active. */
+.meter-skin-705 {
+  --dial-white: #c2c7cc;
+  --dial-red: #c6282c;
+}
+.meter-skin-705 .m-yellow .ln {
+  stroke: var(--dial-white);
+  stroke-width: 4.8;
+}
+.meter-skin-705 .m-yellow .t {
+  stroke: var(--dial-white);
+  stroke-width: 3.2;
+}
+.meter-skin-705 .m-yellow .t.tt,
+.meter-skin-705 .m-orange .t.tt {
+  stroke-width: 5;
+}
+.meter-skin-705 .m-yellow .fill {
+  fill: var(--dial-white);
+}
+.meter-skin-705 .m-yellow .alc {
+  fill: var(--dial-red);
+}
+.meter-skin-705 .m-orange .band {
+  stroke: var(--dial-red);
+  stroke-width: 7.5;
+}
+.meter-skin-705 .m-orange .t {
+  stroke: var(--dial-red);
+  stroke-width: 2.4;
+}
+.meter-skin-705 .m-text .lb {
+  fill: var(--dial-white);
+}
+.meter-skin-705 .m-text .lo {
+  fill: var(--dial-red);
+}
+.meter-skin-705 .analog-needle {
+  stroke: #b4b8ba;
+}
+.meter-skin-705 .analog-dbm {
+  fill: #3f9fd0;
+}
 .meter-bg {
   fill: #5a5a5a;
 }

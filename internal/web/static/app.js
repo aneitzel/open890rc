@@ -4322,18 +4322,26 @@ onLongPress(document.getElementById("meter-analog"), () => {
   if (!controlsDisabled) openMeterOverlay();
 });
 
-// Desktop bars-view toggle (Nutzer-Wunsch 2026-10-26): a plain click on the
-// analog gauge (not a long press — that's swallowed by onLongPress above
-// before it ever bubbles here, same mechanism already relied on for the
-// txeq/rxeq buttons) switches the whole meter column over to the phone's own
-// bar meters (plus a third ALC bar, see index.html), instead of the needle.
-// Clicking the bars switches back. Phone-only media query guard: on phone
-// the bars are the only view anyway (no needle to switch away from), and the
-// class this sets has no effect there regardless (see style.css).
+// Desktop meter view cycle (Nutzer-Wunsch 2026-10-26, extended 2026-11-30): a
+// plain click on the analog gauge (not a long press — that's swallowed by
+// onLongPress above before it ever bubbles here, same mechanism already
+// relied on for the txeq/rxeq buttons) cycles through three views: "analog"
+// (the TS-890 needle, yellow/orange dial), "bars" (the phone's own bar
+// meters, plus a third ALC bar, see index.html), and "705" — the exact same
+// needle mechanics (gauge mapping, spring-damper physics, long-press zoom
+// overlay) but recolored to match open705's own desktop meter (itself
+// adapted FROM this one for the IC-705): white/red dial instead of
+// yellow/orange, a light grey needle instead of orange, blue dBm text
+// instead of cream (see .meter-skin-705 in style.css). Phone-only media
+// query guard below: on phone the bars are the only view anyway (no needle
+// to switch away from), and the classes this sets have no effect there
+// regardless (see style.css).
 const DESKTOP_METER_VIEW_KEY = "open890rc.desktopMeterView";
-let desktopMeterView = "analog"; // "analog" | "bars"
+const DESKTOP_METER_VIEWS = ["analog", "bars", "705"];
+let desktopMeterView = "analog";
 try {
-  if (localStorage.getItem(DESKTOP_METER_VIEW_KEY) === "bars") desktopMeterView = "bars";
+  const stored = localStorage.getItem(DESKTOP_METER_VIEW_KEY);
+  if (DESKTOP_METER_VIEWS.includes(stored)) desktopMeterView = stored;
 } catch (_) {
   // default
 }
@@ -4348,6 +4356,7 @@ try {
 let preBarsNeedleMode = null;
 function applyDesktopMeterView() {
   document.querySelector(".meter-block").classList.toggle("desktop-bars-view", desktopMeterView === "bars");
+  document.getElementById("meter-analog").classList.toggle("meter-skin-705", desktopMeterView === "705");
 }
 function setDesktopMeterView(view) {
   if (view === desktopMeterView) return;
@@ -4375,7 +4384,7 @@ if (desktopMeterView === "bars") {
 meterTxToggle.addEventListener("click", (e) => {
   if (!window.matchMedia("(min-width: 800px)").matches) return;
   if (e.target.closest(".meter-mode-row")) return; // those buttons have their own click handler
-  setDesktopMeterView(desktopMeterView === "bars" ? "analog" : "bars");
+  setDesktopMeterView(DESKTOP_METER_VIEWS[(DESKTOP_METER_VIEWS.indexOf(desktopMeterView) + 1) % DESKTOP_METER_VIEWS.length]);
 });
 
 // Setup overlay: lets the browser tell the server which radio to dial,
