@@ -7222,12 +7222,16 @@ for (const h of document.querySelectorAll("#ft8-cols .sortable")) {
   });
 }
 // Column widths (Nutzer-Wunsch, 2026-11-30: "Länderspalte breiter machen,
-// oder besser die Spaltenbreite anpassbar machen") - a drag handle at the
-// right edge of each fixed-width header cell (snr/hz/country/km) sets that
-// column's own --ft8-w-<col> CSS variable (style.css) on #ft8 itself, so
-// both the header and every log line (which share the same classes/vars)
-// resize together. Persisted per browser, one key per column.
-const FT8_COL_W_MIN = { snr: 24, hz: 24, country: 50, km: 40 };
+// oder besser die Spaltenbreite anpassbar machen", then "zw Hz/Nachricht
+// fehlt ein Slider, geh alle Slider nochmal durch") - a drag handle at every
+// column boundary (see index.html's comment on #ft8-cols for which handle
+// controls which column) sets the column's own --ft8-w-<col> CSS variable
+// (style.css) on #ft8 itself, so both the header and every log line (which
+// share the same classes/vars) resize together. Persisted per browser, one
+// key per column. "snr" has no entry/handle: nothing sits to its left to
+// anchor one against (see the markup comment), same reason "km" (the last
+// column) has none either.
+const FT8_COL_W_MIN = { hz: 24, txt: 80, country: 50, km: 40 };
 const FT8_COL_W_MAX = 320;
 function ft8ColWidthKey(col) {
   return `open890rc.ft8ColW.${col}`;
@@ -7249,7 +7253,14 @@ for (const handle of document.querySelectorAll(".ft8-col-resize")) {
   // e.g. "snr" for the handle that resizes "hz") - the column it actually
   // resizes is a DIFFERENT element, looked up by data-resize, not by DOM
   // position.
-  const target = document.querySelector(`#ft8-cols [data-col="${col}"]`);
+  // Every resizable column's header span already carries a class matching
+  // its own name (snr/hz/txt/country/km) - using that instead of data-col
+  // (which "txt" never had, since it isn't sortable) means a lookup like
+  // this can't silently fail to find a target again the way it did for the
+  // Hz->Nachricht handle (Nutzer-Report, 2026-11-30: dragging it always
+  // snapped straight to the minimum width, 80px, regardless of drag
+  // distance - target was null, so startWidth silently stayed 0).
+  const target = document.querySelector(`#ft8-cols .${col}`);
   let startX = 0;
   let startWidth = 0;
   let dragging = false;
