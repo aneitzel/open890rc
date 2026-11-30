@@ -5647,9 +5647,8 @@ main.controls-off #scope-toggle-button.active {
    so it straddles the gap between columns, same idea as a spreadsheet's
    column-border drag target. */
 .ft8-cols .snr,
-.ft8-cols .hz,
-.ft8-cols .country,
-.ft8-cols .km {
+.ft8-cols .txt,
+.ft8-cols .country {
   position: relative;
 }
 .ft8-col-resize {

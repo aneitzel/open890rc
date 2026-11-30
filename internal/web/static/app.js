@@ -7245,6 +7245,11 @@ for (const col of Object.keys(FT8_COL_W_MIN)) {
 }
 for (const handle of document.querySelectorAll(".ft8-col-resize")) {
   const col = handle.dataset.resize;
+  // The handle's OWN parent is the column to its left (the fixed anchor,
+  // e.g. "snr" for the handle that resizes "hz") - the column it actually
+  // resizes is a DIFFERENT element, looked up by data-resize, not by DOM
+  // position.
+  const target = document.querySelector(`#ft8-cols [data-col="${col}"]`);
   let startX = 0;
   let startWidth = 0;
   let dragging = false;
@@ -7253,7 +7258,7 @@ for (const handle of document.querySelectorAll(".ft8-col-resize")) {
     dragging = true;
     handle.classList.add("dragging");
     startX = e.clientX;
-    startWidth = handle.parentElement.getBoundingClientRect().width;
+    startWidth = target.getBoundingClientRect().width;
     handle.setPointerCapture(e.pointerId);
   });
   handle.addEventListener("pointermove", (e) => {
@@ -7265,7 +7270,7 @@ for (const handle of document.querySelectorAll(".ft8-col-resize")) {
     if (!dragging) return;
     dragging = false;
     handle.classList.remove("dragging");
-    const w = getComputedStyle(handle.parentElement).width;
+    const w = getComputedStyle(target).width;
     try {
       localStorage.setItem(ft8ColWidthKey(col), String(parseFloat(w)));
     } catch (err) {
