@@ -529,17 +529,33 @@ main {
 
 /* Half as wide (Nutzer-Wunsch, 2026-11-30: "der slider fürs manuelle
    einstellen des spektrums muss nicht so breit sein, die hälfte reicht") —
-   was 110px. Combined with .dual-slider (both classes sit on the same
+   the OLD "110px" here never actually applied (see below), so the real
+   baseline the user had been seeing all along was .dual-slider's own
+   max-width:255px — halving THAT (128px), not the dead 110px value, is what
+   "half" meant (Nutzer-Report after seeing 55px: "ist jetzt viel kürzer als
+   geplant"). Combined with .dual-slider (both classes sit on the same
    element) for specificity: .dual-slider's own max-width:255px (defined
    later in this file) otherwise wins a same-specificity tie by source
-   order alone, the same trap found earlier with the FT8 "Land" column. */
+   order alone, the same trap found earlier with the FT8 "Land" column —
+   which is exactly why the original 110px here silently never took effect
+   in the first place. */
 .dual-slider.scope-level-slider {
-  max-width: 55px;
+  max-width: 128px;
 }
 .scope-auto-label {
   display: flex;
   align-items: center;
   gap: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+/* "Grid 10.0k" (Nutzer-Wunsch, 2026-11-30, ported from open705's scope
+   title bar) — pushed to the far right of the (centered, flex) toolbar row
+   by its own margin-left:auto, regardless of where it sits in the DOM. */
+.scope-grid-info {
+  margin-left: auto;
   font-size: 0.7rem;
   color: var(--text-dim);
   white-space: nowrap;

@@ -454,6 +454,16 @@
       <input type="checkbox" id="scope-auto-level" checked>
       Auto
     </label>
+    <!-- Ported from open705's scope title bar (Nutzer-Wunsch, 2026-11-30);
+         moved here from inside the spectrum canvas on a follow-up request
+         ("in die toolbar über dem spektrum, ganz nach rechts") — pushed to
+         the row's far right by its own margin-left:auto (style.css), not by
+         DOM position relative to the other controls. The distance between
+         the spectrum's own vertical grid lines (the span split into ten),
+         e.g. "Grid 10.0k" for a 100 kHz span. Updated by waterfall.js's
+         syncScale, same place/gate as the scale strip below the waterfall
+         (both only change when the span itself does). -->
+    <span id="scope-grid-info" class="scope-grid-info" data-i18n-title title="Abstand der senkrechten Rasterlinien im Spektrum"></span>
   </div>
   <div class="waterfall-wrap">
     <!-- desktop: drag to move the boundary between spectrum and waterfall (waterfall.js) -->
