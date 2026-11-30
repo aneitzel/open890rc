@@ -612,14 +612,9 @@ main {
      pixel data would bleed past the rounded corners below. */
   overflow: hidden;
   border-radius: 14px;
-  /* Frame around the scope (Nutzer-Wunsch, 2026-11-30: "wie bei open705") —
-     same width/colour as open705's own .scope-wrap border (#28312d, 3px),
-     but on all four sides: open705's version omits the top edge because its
-     scope sits glued directly under a title bar of the same colour, which
-     open890rc has no equivalent of here. box-sizing so the border doesn't
-     grow the element's own footprint. */
-  border: 3px solid #28312d;
-  box-sizing: border-box;
+  /* The open705-style frame (see the desktop media query below) is desktop
+     only (Nutzer-Wunsch, 2026-11-30: "am handy kein rahmen") — phone keeps
+     this plain, unbordered look it always had. */
   /* A long press on the scope must not start iOS text selection or the callout menu
      (Nutzer-Wunsch 2026-10-21); dragging and tapping are handled by the overlay below. */
   -webkit-user-select: none;
@@ -2859,6 +2854,20 @@ main [inert] {
        side" element is the standard flex trick for a two-group split
        without wrapping the children in extra markup. */
     justify-content: flex-start;
+    /* Title bar matching open705's own .dk-scope-title (Nutzer-Wunsch,
+       2026-11-30: "neben dem rahmen soll am desktop auch die oberste zeile
+       gleiches design haben") — same dark gradient/border colour as the
+       frame below it (.waterfall-wrap, same media query), so the two read
+       as one continuous unit; top corners only (the frame below rounds the
+       bottom ones), no bottom border (the frame's own top border continues
+       it). box-sizing so the border/padding don't grow the row's footprint
+       — padding added for breathing room now that the border hugs it. */
+    background: linear-gradient(#2a3430, #232c28);
+    border: 3px solid #28312d;
+    border-bottom: 0;
+    border-radius: 3px 3px 0 0;
+    box-sizing: border-box;
+    padding: 0.3rem 0.6rem;
   }
   .scope-grid-info {
     display: inline; /* "Grid Xk" (Nutzer-Wunsch 2026-11-30: "am Handy nicht darstellen, nur am Desktop") */
@@ -2872,7 +2881,23 @@ main [inert] {
   }
   .waterfall-wrap {
     grid-area: wf;
-    margin-top: 0;
+    /* Pulled up by exactly the grid's own row-gap (0.5rem, see main's
+       grid-template-areas/row-gap) so this frame's top border touches
+       .waterfall-row's bottom border directly above — otherwise the grid
+       gap would leave a visible seam between the two. */
+    margin-top: -0.5rem;
+    /* Frame continuing .waterfall-row's own (Nutzer-Wunsch, 2026-11-30:
+       "rahmen um das spektrum scope gleich wie bei open705", then "ecken
+       des rahmen weniger rund, wie bei open705") — same colour/width/
+       radius as open705's own .scope-wrap border (#28312d, 3px solid,
+       3px radius), replacing this project's own much rounder 14px base
+       radius for this frame specifically. No top border: .waterfall-row's
+       own bottom edge already provides it, right above. Desktop only —
+       phone has no frame at all (see the base rule's own comment). */
+    border: 3px solid #28312d;
+    border-top: 0;
+    border-radius: 0 0 3px 3px;
+    box-sizing: border-box;
   }
   /* Desktop: the page may grow downwards, the extra room goes to the
      waterfall (+90px; the overlay spans spectrum + waterfall, so it grows by
