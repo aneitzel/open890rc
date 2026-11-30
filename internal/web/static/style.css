@@ -612,9 +612,6 @@ main {
      pixel data would bleed past the rounded corners below. */
   overflow: hidden;
   border-radius: 14px;
-  /* The open705-style frame (see the desktop media query below) is desktop
-     only (Nutzer-Wunsch, 2026-11-30: "am handy kein rahmen") — phone keeps
-     this plain, unbordered look it always had. */
   /* A long press on the scope must not start iOS text selection or the callout menu
      (Nutzer-Wunsch 2026-10-21); dragging and tapping are handled by the overlay below. */
   -webkit-user-select: none;
@@ -2854,84 +2851,6 @@ main [inert] {
        side" element is the standard flex trick for a two-group split
        without wrapping the children in extra markup. */
     justify-content: flex-start;
-    /* Title bar matching open705's own .dk-scope-title (Nutzer-Wunsch,
-       2026-11-30: "neben dem rahmen soll am desktop auch die oberste zeile
-       gleiches design haben") — same dark gradient/border colour as the
-       frame below it (.waterfall-wrap, same media query), so the two read
-       as one continuous unit; top corners only (the frame below rounds the
-       bottom ones), no bottom border (the frame's own top border continues
-       it). box-sizing so the border/padding don't grow the row's footprint
-       — padding added for breathing room now that the border hugs it. */
-    background: linear-gradient(#2a3430, #232c28);
-    border: 3px solid #28312d;
-    border-bottom: 0;
-    border-radius: 3px 3px 0 0;
-    box-sizing: border-box;
-    padding: 0.3rem 0.6rem;
-  }
-  /* The title bar alone wasn't enough to actually look like open705's
-     (Nutzer-Report, 2026-11-30: "sieht ganz anders aus") — its own title
-     bar also restyles every control inside it into small flat/gradient
-     pills (own colours, not this app's usual --key-face/--accent theme),
-     not just a dark backdrop behind the normal-sized app controls. Keeping
-     the same elements/markup/behaviour (Nutzer-Wunsch: "nur look angleichen"
-     — no rebuild), just reskinned to match: .dk-scope-title's own button/
-     select/label.sw styles from open705's desktop.css, ported as closely as
-     the different markup allows. */
-  .waterfall-row .btn-group button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 1.1rem;
-    min-width: 2.1rem;
-    padding: 0 0.45rem;
-    border-radius: 2px;
-    border: 1px solid #4a5159;
-    background: linear-gradient(#343c38, #262d29);
-    color: #7f8782;
-    font-size: 0.68rem;
-    font-weight: 500;
-    letter-spacing: 0.03em;
-    box-sizing: border-box;
-  }
-  .waterfall-row .btn-group button:hover {
-    filter: none;
-    border-color: #5f8fd6;
-  }
-  .waterfall-row .btn-group button.active {
-    background: linear-gradient(#2f62b3, #1d4585);
-    border-color: #5f8fd6;
-    color: #c3cad3;
-  }
-  .waterfall-row select.scope-span-select {
-    height: 1.15rem;
-    padding: 0 0.3rem;
-    font-size: 0.72rem;
-    color: #dde1dd;
-    background: #151a17;
-    border: 1px solid #4a5159;
-    border-radius: 3px;
-    box-sizing: border-box;
-  }
-  /* Max Hold / Smooth / Auto checkboxes: the same toggle-pill look as
-     open705's own label.sw, done with :has() instead of touching the
-     existing <label><input><text></label> markup/JS. */
-  .waterfall-row .scope-auto-label {
-    height: 1rem;
-    padding: 0 0.5rem;
-    border-radius: 2px;
-    border: 1px solid #4a5159;
-    background: linear-gradient(#343c38, #262d29);
-    color: #7f8782;
-    font-size: 0.68rem;
-    font-weight: 500;
-    letter-spacing: 0.03em;
-    box-sizing: border-box;
-  }
-  .waterfall-row .scope-auto-label:has(input:checked) {
-    background: linear-gradient(#2f62b3, #1d4585);
-    border-color: #5f8fd6;
-    color: #c3cad3;
   }
   .scope-grid-info {
     display: inline; /* "Grid Xk" (Nutzer-Wunsch 2026-11-30: "am Handy nicht darstellen, nur am Desktop") */
@@ -2945,23 +2864,7 @@ main [inert] {
   }
   .waterfall-wrap {
     grid-area: wf;
-    /* Pulled up by exactly the grid's own row-gap (0.5rem, see main's
-       grid-template-areas/row-gap) so this frame's top border touches
-       .waterfall-row's bottom border directly above — otherwise the grid
-       gap would leave a visible seam between the two. */
-    margin-top: -0.5rem;
-    /* Frame continuing .waterfall-row's own (Nutzer-Wunsch, 2026-11-30:
-       "rahmen um das spektrum scope gleich wie bei open705", then "ecken
-       des rahmen weniger rund, wie bei open705") — same colour/width/
-       radius as open705's own .scope-wrap border (#28312d, 3px solid,
-       3px radius), replacing this project's own much rounder 14px base
-       radius for this frame specifically. No top border: .waterfall-row's
-       own bottom edge already provides it, right above. Desktop only —
-       phone has no frame at all (see the base rule's own comment). */
-    border: 3px solid #28312d;
-    border-top: 0;
-    border-radius: 0 0 3px 3px;
-    box-sizing: border-box;
+    margin-top: 0;
   }
   /* Desktop: the page may grow downwards, the extra room goes to the
      waterfall (+90px; the overlay spans spectrum + waterfall, so it grows by
