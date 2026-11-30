@@ -555,6 +555,7 @@ main {
    title bar) — pushed to the far right of the (centered, flex) toolbar row
    by its own margin-left:auto, regardless of where it sits in the DOM. */
 .scope-grid-info {
+  display: none; /* desktop only (Nutzer-Wunsch 2026-11-30), shown below */
   margin-left: auto;
   font-size: 0.7rem;
   color: var(--text-dim);
@@ -611,6 +612,14 @@ main {
      pixel data would bleed past the rounded corners below. */
   overflow: hidden;
   border-radius: 14px;
+  /* Frame around the scope (Nutzer-Wunsch, 2026-11-30: "wie bei open705") —
+     same width/colour as open705's own .scope-wrap border (#28312d, 3px),
+     but on all four sides: open705's version omits the top edge because its
+     scope sits glued directly under a title bar of the same colour, which
+     open890rc has no equivalent of here. box-sizing so the border doesn't
+     grow the element's own footprint. */
+  border: 3px solid #28312d;
+  box-sizing: border-box;
   /* A long press on the scope must not start iOS text selection or the callout menu
      (Nutzer-Wunsch 2026-10-21); dragging and tapping are handled by the overlay below. */
   -webkit-user-select: none;
@@ -2850,6 +2859,9 @@ main [inert] {
        side" element is the standard flex trick for a two-group split
        without wrapping the children in extra markup. */
     justify-content: flex-start;
+  }
+  .scope-grid-info {
+    display: inline; /* "Grid Xk" (Nutzer-Wunsch 2026-11-30: "am Handy nicht darstellen, nur am Desktop") */
   }
   .max-hold-group {
     display: flex;
