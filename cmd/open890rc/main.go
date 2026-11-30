@@ -969,6 +969,15 @@ func main() {
 		if radioTX, _, _ := st.TXFlags(); !radioTX || srv == nil || !srv.TXAudioActive() {
 			broadcastRXAudio(pcm)
 		}
+		// FT8 decoder (Nutzer-Wunsch 2026-11-30, ported from open705's
+		// internal/ft8dec): fed the raw radio-origin RX audio unconditionally
+		// (not the TX-skip logic above, which is only about what listening
+		// browsers hear) -- it's a no-op while switched off, and a self-
+		// transmission wouldn't decode as another station's FT8 anyway, so
+		// feeding it during TX too costs nothing.
+		if srv != nil {
+			srv.FT8Feed(pcm)
+		}
 		// Checked once per incoming packet (every ~20ms) rather than on a
 		// separate timer — cheap (an atomic load), and only actually
 		// broadcasts on a change, which real packet loss is rare enough

@@ -1,0 +1,67 @@
+package ft8dec
+
+import (
+	"math"
+	"regexp"
+	"strings"
+)
+
+var gridRe = regexp.MustCompile(`^[A-R]{2}[0-9]{2}$`)
+
+// locatorCenter returns the middle of a Maidenhead square (4 or 6 characters) as latitude and longitude in degrees.
+func locatorCenter(loc string) (lat, lon float64, ok bool) {
+	loc = strings.TrimSpace(loc)
+	if len(loc) != 4 && len(loc) != 6 {
+		return 0, 0, false
+	}
+	u := strings.ToUpper(loc)
+	if u[0] < 'A' || u[0] > 'R' || u[1] < 'A' || u[1] > 'R' || u[2] < '0' || u[2] > '9' || u[3] < '0' || u[3] > '9' {
+		return 0, 0, false
+	}
+	lon = float64(u[0]-'A')*20 - 180 + float64(u[2]-'0')*2
+	lat = float64(u[1]-'A')*10 - 90 + float64(u[3]-'0')
+	if len(u) == 6 {
+		if u[4] < 'A' || u[4] > 'X' || u[5] < 'A' || u[5] > 'X' {
+			return 0, 0, false
+		}
+		lon += float64(u[4]-'A')*5.0/60 + 2.5/60
+		lat += float64(u[5]-'A')*2.5/60 + 1.25/60
+	} else {
+		lon += 1
+		lat += 0.5
+	}
+	return lat, lon, true
+}
+
+// distance returns the great circle distance in km and the initial bearing in degrees (0-359) from one locator to another.
+func distance(from, to string) (km, bearing int, ok bool) {
+	la1, lo1, ok1 := locatorCenter(from)
+	la2, lo2, ok2 := locatorCenter(to)
+	if !ok1 || !ok2 {
+		return 0, 0, false
+	}
+	const rad = math.Pi / 180
+	p1, p2, dl := la1*rad, la2*rad, (lo2-lo1)*rad
+	a := math.Sin((p2-p1)/2)*math.Sin((p2-p1)/2) + math.Cos(p1)*math.Cos(p2)*math.Sin(dl/2)*math.Sin(dl/2)
+	d := 2 * 6371.0 * math.Asin(math.Min(1, math.Sqrt(a)))
+	y := math.Sin(dl) * math.Cos(p2)
+	x := math.Cos(p1)*math.Sin(p2) - math.Sin(p1)*math.Cos(p2)*math.Cos(dl)
+	b := math.Mod(math.Atan2(y, x)/rad+360, 360)
+	return int(math.Round(d)), int(math.Round(b)) % 360, true
+}
+
+// sender finds who sent a message and the locator it carries. A standard message reads "<to> <from> <grid|report>" and a CQ
+// "CQ [DX|region] <from> <grid>": the sender stands in front of the locator, without one it is the second word. "RR73" looks like
+// a locator but is none.
+func sender(text string) (call, grid string) {
+	w := strings.Fields(text)
+	for i := 1; i < len(w); i++ {
+		if gridRe.MatchString(w[i]) && w[i] != "RR73" {
+			return strings.Trim(w[i-1], "<>"), w[i]
+		}
+	}
+	if len(w) >= 2 && w[0] != "CQ" {
+		return strings.Trim(w[1], "<>"), ""
+	}
+	return "", ""
+}

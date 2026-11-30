@@ -1,3 +1,5 @@
+github.com/ColonelBlimp/go-ft8 v0.10.0 h1:4uAquadJcEzySRD72U+1gh99LK/HP2/uGkq0VvS9A0s=
+github.com/ColonelBlimp/go-ft8 v0.10.0/go.mod h1:6V8omRd3Me3HAO/Ckophrf9I5Kgeoy1vnjJJFggk5A8=
 github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/thesyncim/gopus v0.1.2 h1:owP6CIQ+RvoFDVwKkedHIGb77gnnCbH50d9oBOTxs7M=

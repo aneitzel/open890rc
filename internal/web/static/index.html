@@ -333,7 +333,13 @@
     <!-- Desktop only (Nutzer-Wunsch 2026-10-30): TX MSG / TX MON / RX EQ / TX EQ sit here, in
          the row where the PA buttons used to be (the PA row moved above NR/NB). Filled by
          relocateEqButtonsForLayout (app.js); empty and hidden on the phone. -->
-    <div class="ctrl-row ctrl-row-buttons" id="extras-row"></div>
+    <div class="ctrl-row ctrl-row-buttons" id="extras-row">
+      <!-- Desktop only (no phone layout at all, unlike TX MSG/TX MON/RX EQ/TX EQ which also
+           have a spot there): switches the FT8 decoder (ft8dec.go, ported from open705) on/off
+           for everybody, feeding off the RX audio already flowing to the browsers. Its own
+           window (#ft8 in .waterfall-wrap) opens/closes along with it. -->
+      <div class="btn-group desktop-only-group"><button type="button" id="ft8-button" title="FT8-Decoder ein/aus">FT8</button></div>
+    </div>
     <div class="ctrl-row ctrl-row-buttons" id="pa-row" hidden>
       <div class="btn-group"><button type="button" id="pa-power-button">PA</button></div>
       <div class="btn-group"><button type="button" id="pa-tune-button" title="PA TUNE">TUNE</button></div>
@@ -474,6 +480,22 @@
         <form id="chat-form" class="chat-form" autocomplete="off">
           <input type="text" id="chat-input" maxlength="200" placeholder="Nachricht schreiben" autocomplete="off" enterkeyhint="send">
         </form>
+      </div>
+    </div>
+    <!-- Desktop only: FT8 decoder output (ft8dec.go, ported from open705; feeds off the
+         RX audio already flowing to the browsers, internal/ft8dec). Same small-pill/
+         draggable-panel chrome as the chat window above (Nutzer-Wunsch 2026-11-30: keep
+         open890rc's own window design, not open705's own decoder window), mirrored at the
+         opposite (bottom right) corner so the two don't overlap by default. -->
+    <div id="ft8" class="ft8" hidden>
+      <button type="button" id="ft8-pill" class="chat-pill" title="FT8">FT8 <span id="ft8-count"></span></button>
+      <div id="ft8-panel" class="chat-panel ft8-panel" hidden>
+        <div id="ft8-head" class="chat-head">
+          <span class="chat-title">FT8</span>
+          <span id="ft8-status" class="chat-online"></span>
+          <button type="button" id="ft8-min" class="chat-min" title="Verkleinern">&minus;</button>
+        </div>
+        <div id="ft8-log" class="chat-log ft8-log"></div>
       </div>
     </div>
     <div id="freq-keypad" class="freq-keypad" hidden>

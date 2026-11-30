@@ -6749,6 +6749,18 @@ function connect() {
       chatAdd(data);
       return;
     }
+    if (data.type === "ft8State") {
+      ft8ApplyState(!!data.enabled);
+      return;
+    }
+    if (data.type === "ft8History") {
+      ft8History(data.slots || []);
+      return;
+    }
+    if (data.type === "ft8") {
+      ft8Add(data);
+      return;
+    }
     if (data.type === "clientConnected") {
       // another browser opened the page: short notice in the status line
       showClientInfo(
@@ -7078,6 +7090,213 @@ chatEl.parentElement.addEventListener("scroll", () => {
   }
 });
 chatApplyOpen();
+
+// ---- FT8 decoder (desktop only; ft8dec.go, ported from open705) ---------
+// One decoder for everybody, running on the server, fed off the RX audio
+// already flowing to the browsers (internal/ft8dec.Decoder.Feed in
+// cmd/open890rc/main.go's onPCM) - the FT8 button/window here just show and
+// switch it. Same pill/draggable-panel chrome as the chat window above
+// (Nutzer-Wunsch 2026-11-30: keep open890rc's own window design, not
+// open705's own decoder window) - reuses .chat-panel/.chat-head/.chat-title/
+// .chat-online/.chat-min/.chat-log directly, mirrored to the opposite
+// (bottom right) corner by .ft8's own CSS. No phone layout at all (unlike
+// chat's full-screen phone fallback): .ft8 is display:none outside the
+// desktop media query regardless of [hidden], see style.css.
+const ft8El = document.getElementById("ft8");
+const ft8Button = document.getElementById("ft8-button");
+const ft8Pill = document.getElementById("ft8-pill");
+const ft8Panel = document.getElementById("ft8-panel");
+const ft8LogEl = document.getElementById("ft8-log");
+const ft8CountEl = document.getElementById("ft8-count");
+const FT8_POS_KEY = "open890rc.ft8Pos";
+const FT8_SIZE_KEY = "open890rc.ft8Size";
+let ft8On = false;
+let ft8Open = false;
+// What the log holds (the last 300 rows, same budget as the server's own
+// history): slot notes and decoded lines in the order they came.
+const ft8Rows = [];
+function ft8LineEl(l) {
+  const d = document.createElement("div");
+  d.className = "ft8-line" + (/^CQ\b/.test(l.text) ? " cq" : "");
+  // columns: SNR, Hz (audio offset within the passband), the message itself,
+  // country of the sender (cty.dat, server-side) - own-locator distance
+  // (open705 also has a "km" column) left out, this project has no station
+  // locator setting to measure it from.
+  const cells = [
+    [String(l.snr), "r"],
+    [String(Math.round(l.hz)), "r"],
+    [l.text, "txt"],
+    [l.country || "", "country"],
+  ];
+  for (const [t, cls] of cells) {
+    const s = document.createElement("span");
+    s.className = cls;
+    s.textContent = t;
+    d.appendChild(s);
+  }
+  d.title = l.text + (l.country ? ` - ${l.country}` : "");
+  return d;
+}
+function ft8Render() {
+  const frag = document.createDocumentFragment();
+  for (const r of ft8Rows) {
+    if (r.line) {
+      frag.appendChild(ft8LineEl(r.line));
+    } else {
+      const d = document.createElement("div");
+      d.className = "ft8-note";
+      d.textContent = r.note;
+      frag.appendChild(d);
+    }
+  }
+  ft8LogEl.textContent = "";
+  ft8LogEl.appendChild(frag);
+  ft8LogEl.scrollTop = ft8LogEl.scrollHeight;
+}
+// Shared by ft8Add (one live slot) and ft8History (every slot decoded so far,
+// for a browser that joins later) - render only once per call from the
+// latter, not once per slot.
+function ft8PushSlot(msg) {
+  if (ft8Rows.length === 1 && ft8Rows[0].note && ft8Rows[0].note.startsWith("Warte auf")) ft8Rows.length = 0;
+  ft8Rows.push({ note: `${msg.time} UTC · ${msg.lines.length} dekodiert (${(msg.ms / 1000).toFixed(1)} s)` });
+  for (const l of msg.lines) ft8Rows.push({ line: l });
+  if (ft8Rows.length > 300) ft8Rows.splice(0, ft8Rows.length - 300);
+}
+function ft8Add(msg) {
+  ft8PushSlot(msg);
+  ft8Render();
+  if (ft8CountEl) ft8CountEl.textContent = msg.lines.length ? `· ${msg.lines.length}` : "";
+}
+function ft8History(slots) {
+  ft8Rows.length = 0;
+  for (const sl of slots) ft8PushSlot(sl);
+  ft8Render();
+}
+function ft8ApplyOpen() {
+  ft8Panel.hidden = !ft8Open;
+  ft8Pill.hidden = ft8Open;
+  if (ft8Open) ft8Clamp();
+}
+// Switched on/off for everybody (setFt8 in web.go); the window opens the
+// first time it comes on (same idea as chat auto-reopening for a message)
+// and closes when switched off, same as open705's own setFt8State.
+function ft8ApplyState(on) {
+  ft8On = on;
+  ft8Button.classList.toggle("active", on);
+  ft8El.hidden = !on;
+  if (on) {
+    if (!ft8Rows.length) {
+      ft8Rows.push({ note: "Warte auf den nächsten 15-s-Slot ..." });
+      ft8Render();
+    }
+    ft8Open = true;
+  } else {
+    ft8Open = false;
+  }
+  ft8ApplyOpen();
+}
+// keep the window inside the waterfall area (window resized, panel opened/dragged near the edge)
+function ft8Clamp() {
+  const wrap = ft8El.parentElement;
+  if (!ft8El.style.left) return;
+  const maxX = Math.max(0, wrap.clientWidth - ft8El.offsetWidth);
+  const maxY = Math.max(0, wrap.clientHeight - ft8El.offsetHeight);
+  ft8El.style.left = `${Math.min(maxX, Math.max(0, parseFloat(ft8El.style.left)))}px`;
+  ft8El.style.top = `${Math.min(maxY, Math.max(0, parseFloat(ft8El.style.top)))}px`;
+}
+function ft8Place(x, y) {
+  ft8El.style.left = `${x}px`;
+  ft8El.style.top = `${y}px`;
+  ft8El.style.bottom = "auto";
+  ft8El.style.right = "auto";
+  ft8Clamp();
+}
+try {
+  const p = JSON.parse(localStorage.getItem(FT8_POS_KEY) || "null");
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) ft8Place(p.x, p.y);
+} catch (e) {
+  // default position (CSS: bottom right)
+}
+// drag by the pill or the panel header (not by its minimise button); a click without moving opens/closes - same pattern as chatDragHandle above, not shared with it (ft8 has no phone layout to special-case, not worth a shared parameterised helper for two call sites)
+function ft8DragHandle(el, onClick) {
+  let sx = 0;
+  let sy = 0;
+  let ox = 0;
+  let oy = 0;
+  let moved = false;
+  let down = false;
+  el.addEventListener("pointerdown", (e) => {
+    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min")) return;
+    down = true;
+    moved = false;
+    sx = e.clientX;
+    sy = e.clientY;
+    const r = ft8El.getBoundingClientRect();
+    const w = ft8El.parentElement.getBoundingClientRect();
+    ox = r.left - w.left;
+    oy = r.top - w.top;
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!down) return;
+    if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
+    moved = true;
+    ft8Place(ox + e.clientX - sx, oy + e.clientY - sy);
+  });
+  el.addEventListener("pointerup", () => {
+    if (!down) return;
+    down = false;
+    if (moved) {
+      try {
+        localStorage.setItem(FT8_POS_KEY, JSON.stringify({ x: parseFloat(ft8El.style.left), y: parseFloat(ft8El.style.top) }));
+      } catch (e) {
+        // the drag still works, just won't persist
+      }
+    } else if (onClick) {
+      onClick();
+    }
+  });
+}
+ft8DragHandle(ft8Pill, () => {
+  ft8Open = true;
+  ft8ApplyOpen();
+});
+ft8DragHandle(document.getElementById("ft8-head"), null);
+ft8Pill.addEventListener("click", (e) => {
+  if (e.detail !== 0) return; // a real mouse click is handled by the drag handle; this is Enter/Space on the focused pill
+  ft8Open = true;
+  ft8ApplyOpen();
+});
+document.getElementById("ft8-min").addEventListener("click", () => {
+  ft8Open = false;
+  ft8ApplyOpen();
+});
+try {
+  const sz = JSON.parse(localStorage.getItem(FT8_SIZE_KEY) || "null");
+  if (sz && Number.isFinite(sz.w) && Number.isFinite(sz.h)) {
+    ft8Panel.style.width = `${sz.w}px`;
+    ft8Panel.style.height = `${sz.h}px`;
+  }
+} catch (e) {
+  // default size (CSS)
+}
+let ft8SizeTimer = 0;
+new ResizeObserver(() => {
+  if (ft8Panel.hidden) return;
+  ft8Clamp();
+  clearTimeout(ft8SizeTimer);
+  ft8SizeTimer = setTimeout(() => {
+    if (!ft8Panel.style.width && !ft8Panel.style.height) return; // never resized by the user
+    try {
+      localStorage.setItem(FT8_SIZE_KEY, JSON.stringify({ w: ft8Panel.offsetWidth, h: ft8Panel.offsetHeight }));
+    } catch (e) {
+      // the resize still works, just won't persist
+    }
+  }, 300);
+}).observe(ft8Panel);
+window.addEventListener("resize", ft8Clamp);
+ft8Button.addEventListener("click", () => send({ type: "setFt8", enabled: !ft8On }));
+ft8ApplyOpen();
 
 // ---- Access control ------------------------------------------------------
 // Browsers on the local network need no login and are admins (USER button for the

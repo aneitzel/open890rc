@@ -22,6 +22,7 @@ import (
 	"go.bug.st/serial"
 
 	"open890rc/internal/audio"
+	"open890rc/internal/ft8dec"
 	"open890rc/internal/hub"
 	"open890rc/internal/state"
 )
@@ -241,6 +242,10 @@ type Server struct {
 	txOwnerMu   sync.Mutex
 	txOwner     *websocket.Conn // TX audio socket currently feeding the sender
 	txOwnerLast time.Time
+
+	ft8    *ft8dec.Decoder // ft8.go; nil-safe (FT8Feed/ft8Enabled check)
+	ft8Mu  sync.Mutex
+	ft8Hist []ft8dec.Slot // slots decoded since the decoder was last switched on, for a browser that joins later
 }
 
 // clientIdleRestoreDelay is the grace period after the last /ws client
@@ -333,7 +338,9 @@ func (s *Server) TXAudioActive() bool {
 // New creates a Server backed by the given hub, state, controls, audio hubs,
 // and waterfall (band scope) hub.
 func New(h *hub.Hub, st *state.State, controls Controls, audioHubs AudioHubs, txAudio TXAudio, waterfall *hub.Hub) *Server {
-	return &Server{hub: h, state: st, controls: controls, audio: audioHubs, txAudio: txAudio, waterfall: waterfall, clients: map[uint64]*clientInfo{}}
+	s := &Server{hub: h, state: st, controls: controls, audio: audioHubs, txAudio: txAudio, waterfall: waterfall, clients: map[uint64]*clientInfo{}, ft8: ft8dec.New()}
+	s.ft8.OnSlot = s.pushFT8
+	return s
 }
 
 // SetAudioScopeHub wires the hub the audio scope lines (cat.ParseAudioScopeLine) are
@@ -502,6 +509,12 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		return
 	case "setAudioScope":
 		s.setClientAudioScope(id, msg.Enabled)
+		return
+	case "setFt8":
+		// FT8 decoder on/off for everybody (it works on the server, fed from
+		// FT8Feed in main.go's onPCM) - same as open705's own setFT8/"setFt8".
+		s.setFT8(msg.Enabled)
+		s.hub.Broadcast(s.ft8StatePayload())
 		return
 	case "rxTrim":
 		// The browser's RX audio ring buffer dropped its oldest samples because
@@ -1172,6 +1185,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	_ = conn.WriteMessage(websocket.TextMessage, s.clientsPayload())
 	_ = conn.WriteMessage(websocket.TextMessage, chatConfigPayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.chatHistoryPayload())
+	_ = conn.WriteMessage(websocket.TextMessage, s.ft8StatePayload())
+	_ = conn.WriteMessage(websocket.TextMessage, s.ft8HistoryPayload())
 
 	// errCh carries one-off messages meant for just this client (a failed
 	// "connect", right now) into the same writer loop below as the broadcast

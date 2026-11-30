@@ -5512,6 +5512,68 @@ main.controls-off #scope-toggle-button.active {
 .chat-enable-label { margin: 0.75rem 0 0; }
 .chat[hidden] { display: none !important; }
 
+/* FT8 decoder window (Nutzer-Wunsch 2026-11-30): same pill/draggable-panel
+   chrome as .chat above (reuses .chat-pill/.chat-panel/.chat-head/.chat-title/
+   .chat-online/.chat-min/.chat-log directly), mirrored to the bottom RIGHT
+   corner of the waterfall instead of the left, so the two don't overlap by
+   default — both can still be dragged anywhere. Desktop only, no phone
+   fallback at all (unlike chat's full-screen phone layout): open705's own
+   FT8 display is desktop-only too, and this is a power-user feature, not
+   something that needs to fit a phone screen. */
+.ft8 {
+  display: none;
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 6;
+  font-size: 0.82rem;
+  line-height: 1.3;
+  text-align: left;
+  cursor: default;
+  touch-action: none;
+}
+.ft8[hidden] { display: none !important; }
+@media (min-width: 800px) {
+  .ft8:not([hidden]) {
+    display: block;
+  }
+}
+.ft8-panel {
+  min-width: 360px;
+  width: min(620px, calc(100vw - 80px));
+  height: 200px;
+}
+.ft8-log {
+  font-variant-numeric: tabular-nums;
+}
+.ft8-line {
+  display: flex;
+  gap: 0.6rem;
+}
+.ft8-line .r {
+  flex: none;
+  min-width: 2.6em;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.55);
+}
+.ft8-line .txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ft8-line .country {
+  flex: none;
+  color: rgba(255, 255, 255, 0.45);
+}
+.ft8-line.cq .txt {
+  color: #f2c94c;
+}
+.ft8-note {
+  color: rgba(255, 255, 255, 0.45);
+  font-style: italic;
+  margin: 0.2rem 0;
+}
+
 /* Mobile: PROC button a bit higher (Nutzer-Wunsch, 2026-11-08). */
 @media (max-width: 799px) {
   #proc-button {
