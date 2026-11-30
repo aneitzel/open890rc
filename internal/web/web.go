@@ -248,6 +248,7 @@ type Server struct {
 	ft8Hist        []ft8dec.Slot      // slots decoded since the decoder was last switched on, for a browser that joins later
 	ft8Saved       *ft8SavedState     // frequency/mode from before the FT8 button, for ft8RestoreRadioMode; nil = nothing to restore
 	ft8LocatorSave func(string) error // persists the own-station locator (SetFT8LocatorStore), nil before it's wired
+	ft8CtySave     func([]byte) error // persists an uploaded country DB (SetFT8CtyStore), nil before it's wired
 }
 
 // clientIdleRestoreDelay is the grace period after the last /ws client

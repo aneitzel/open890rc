@@ -1064,10 +1064,11 @@
       <span>Eigener Locator</span>
       <input type="text" id="ft8-locator-input" maxlength="6" placeholder="z.B. JN47" autocapitalize="characters" autocomplete="off" spellcheck="false">
     </label>
-    <label title="cty.dat-Format (Amateur Radio Country Files von AD1C) - nur im Arbeitsspeicher, geht beim Neustart des Servers wieder auf die eingebaute Datei zurück">
+    <label title="cty.dat-Format (Amateur Radio Country Files von AD1C) - wird gespeichert (open890rc-cty.dat, gleiches Verzeichnis wie open890rc) und übersteht einen Neustart des Servers">
       <span>Länder-DB importieren</span>
       <input type="file" id="ft8-cty-file" accept=".dat,.txt,text/plain">
     </label>
+    <div class="ft8-cty-hint">Datei: cty.dat von <a href="https://www.country-files.com/" target="_blank" rel="noopener">country-files.com</a></div>
     <div id="ft8-cty-status" class="overlay-status"></div>
     <div class="overlay-actions">
       <button type="button" id="ft8-settings-close">Schliessen</button>

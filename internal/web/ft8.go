@@ -164,7 +164,34 @@ func (s *Server) handleFT8Cty(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("Datei sieht nicht wie eine cty.dat aus: %v", err)})
 		return
 	}
+	// Survives a restart (Nutzer-Wunsch, 2026-11-30): written to disk next to
+	// the other open890rc-*.json/pem files (cmd/open890rc/main.go wires the
+	// actual path via SetFT8CtyStore), loaded back at the next startup
+	// instead of the embedded default. A write failure doesn't undo the
+	// reload the browser just saw succeed -- it's logged and reported back,
+	// but the new table stays in effect for this run either way.
+	if s.ft8CtySave != nil {
+		if err := s.ft8CtySave(body); err != nil {
+			log.Printf("web: saving uploaded FT8 country DB: %v", err)
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": n, "warning": "In Kraft, aber nicht gespeichert: " + err.Error()})
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entries": n})
+}
+
+// SetFT8CtyStore wires persistence for an uploaded country DB (its own file
+// next to open890rc-config.json etc., see cmd/open890rc/main.go) -- same
+// load-once/save-on-change pattern as SetChatStore/SetFT8LocatorStore. Called
+// once at startup, before the server starts handling requests, so the first
+// FT8Feed/decode already sees whatever was uploaded last time.
+func (s *Server) SetFT8CtyStore(load func() ([]byte, bool), save func([]byte) error) {
+	if data, ok := load(); ok {
+		if _, err := ft8dec.ReloadCountryData(string(data)); err != nil {
+			log.Printf("web: loading saved FT8 country DB: %v", err)
+		}
+	}
+	s.ft8CtySave = save
 }
 
 // FT8Feed hands one RX audio packet (raw little-endian 16-bit PCM, the same

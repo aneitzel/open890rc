@@ -5593,6 +5593,16 @@ main.controls-off #scope-toggle-button.active {
   font-style: italic;
   margin: 0.2rem 0;
 }
+/* Small source credit under the FT8 settings' country-DB upload button. */
+.ft8-cty-hint {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.45);
+  margin: 0.2rem 0 0.5rem;
+}
+.ft8-cty-hint a {
+  color: inherit;
+  text-decoration: underline;
+}
 
 /* Mobile: PROC button a bit higher (Nutzer-Wunsch, 2026-11-08). */
 @media (max-width: 799px) {

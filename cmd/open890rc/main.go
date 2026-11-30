@@ -3908,6 +3908,24 @@ func main() {
 			return cfgStore.Write("ft8", data)
 		},
 	)
+	// An uploaded FT8 country DB (Nutzer-Wunsch 2026-11-30: "soll einen
+	// Neustart überleben, im gleichen Verzeichnis wie open890rc") -- a plain
+	// file next to open890rc-config.json/-users.json/-cert.pem etc. (not a
+	// cfgStore section: it's the raw cty.dat text format, not JSON, and can
+	// be ~100 KB, much bigger than everything else kept there).
+	const ft8CtyFile = "open890rc-cty.dat"
+	srv.SetFT8CtyStore(
+		func() ([]byte, bool) {
+			data, err := os.ReadFile(ft8CtyFile)
+			if err != nil {
+				return nil, false
+			}
+			return data, true
+		},
+		func(data []byte) error {
+			return os.WriteFile(ft8CtyFile, data, 0o644)
+		},
+	)
 
 	// Graceful shutdown on Ctrl-C/SIGTERM. Without this, killing the process
 	// (there was no signal handling at all before) leaves the OS to just
