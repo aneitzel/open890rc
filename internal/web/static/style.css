@@ -1066,8 +1066,9 @@ main {
 .meter-skin-705 .m-text .lo {
   fill: var(--dial-red);
 }
+/* Nutzer-Wunsch 2026-11-30: red instead of open705's own light grey. */
 .meter-skin-705 .analog-needle {
-  stroke: #b4b8ba;
+  stroke: #e02020;
 }
 .meter-skin-705 .analog-dbm {
   fill: #3f9fd0;
