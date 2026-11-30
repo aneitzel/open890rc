@@ -633,18 +633,20 @@
         </div>
       </label>
     </div>
-    <label class="amp-timeout-row overlay-section-divider" data-i18n-title title="Station automatisch ausschalten bei Nichtnutzung in Minuten">
-      AUTO power OFF:
-      <input type="number" id="autooff-minutes" min="0" max="999" placeholder="0">
-      <span>min</span>
-    </label>
-    <label data-i18n-title title="TX wird automatisch abgebrochen, wenn das SWR diese Grenze überschreitet (ausser bei TUNE)">TX Protektion: <span class="ctrl-max" id="swr-protect-value"></span>
-      <div class="level-slider" id="swr-protect-level-slider">
-        <div class="level-slider-track"></div>
-        <div class="level-slider-fill" id="swr-protect-fill"></div>
-        <input type="range" id="swr-protect-slider" min="15" max="60" step="1" value="30">
-      </div>
-    </label>
+    <div class="slider-pair overlay-section-divider">
+      <label class="amp-timeout-row" data-i18n-title title="Station automatisch ausschalten bei Nichtnutzung in Minuten">
+        AUTO power OFF:
+        <input type="number" id="autooff-minutes" min="0" max="999" placeholder="0">
+        <span>min</span>
+      </label>
+      <label data-i18n-title title="TX wird automatisch abgebrochen, wenn das SWR diese Grenze überschreitet (ausser bei TUNE)">TX Protektion: <span class="ctrl-max" id="swr-protect-value"></span>
+        <div class="level-slider" id="swr-protect-level-slider">
+          <div class="level-slider-track"></div>
+          <div class="level-slider-fill" id="swr-protect-fill"></div>
+          <input type="range" id="swr-protect-slider" min="15" max="60" step="1" value="30">
+        </div>
+      </label>
+    </div>
     </div>
     <div class="overlay-tabpanel" data-tab="debug" hidden>
       <div class="debug-controls">
