@@ -548,11 +548,13 @@ func main() {
 	// of a fixed compile-time value, as a single global setting (every
 	// connected browser's TX audio goes through the same TXSender, so this
 	// can't be per-browser like the client-side Mic Gain slider). Tenths of
-	// a percent of full scale (90 = 9.0%, the ballpark measured from that
-	// capture). Voice message recording (SetVoiceMsgRecording below) uses
-	// this same value too, instead of its own separate hardcoded level.
+	// a percent of full scale (originally 90 = 9.0%, the ballpark measured
+	// from that capture; default raised to 300 = 30.0% on Nutzer-Wunsch,
+	// 2026-11-30, matching the value found to work well in practice).
+	// Voice message recording (SetVoiceMsgRecording below) uses this same
+	// value too, instead of its own separate hardcoded level.
 	var txAttenTenths atomic.Int64
-	txAttenTenths.Store(90)
+	txAttenTenths.Store(300)
 	if data, ok := cfgStore.Read("txaudio"); ok {
 		var c struct {
 			Tenths int `json:"tenths"`
@@ -717,12 +719,13 @@ func main() {
 	// permanently latch the radio into refusing to transmit.
 	var swrTripped atomic.Bool
 	// swrProtectLimitTenths: the trip point, as tenths of the SWR ratio
-	// (30 = 3.0:1, the previous hardcoded default) — same scaled-integer
-	// convention as txAttenTenths above, now adjustable via the "TX
-	// Protektion:" slider in Server Settings (Nutzer-Wunsch, 2026-11-30:
+	// (originally 30 = 3.0:1, the first hardcoded default; raised to
+	// 35 = 3.5:1 on Nutzer-Wunsch, 2026-11-30) — same scaled-integer
+	// convention as txAttenTenths above, now adjustable via the "TX/SWR
+	// Protection" slider in Server Settings (Nutzer-Wunsch, 2026-11-30:
 	// "ist die einstellbar?"), range 1.5:1-6.0:1 (15-60 tenths).
 	var swrProtectLimitTenths atomic.Int64
-	swrProtectLimitTenths.Store(30)
+	swrProtectLimitTenths.Store(35)
 	if data, ok := cfgStore.Read("swrprotect"); ok {
 		var c struct {
 			Tenths int `json:"tenths"`
