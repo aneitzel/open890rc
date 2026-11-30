@@ -2869,6 +2869,70 @@ main [inert] {
     box-sizing: border-box;
     padding: 0.3rem 0.6rem;
   }
+  /* The title bar alone wasn't enough to actually look like open705's
+     (Nutzer-Report, 2026-11-30: "sieht ganz anders aus") — its own title
+     bar also restyles every control inside it into small flat/gradient
+     pills (own colours, not this app's usual --key-face/--accent theme),
+     not just a dark backdrop behind the normal-sized app controls. Keeping
+     the same elements/markup/behaviour (Nutzer-Wunsch: "nur look angleichen"
+     — no rebuild), just reskinned to match: .dk-scope-title's own button/
+     select/label.sw styles from open705's desktop.css, ported as closely as
+     the different markup allows. */
+  .waterfall-row .btn-group button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.1rem;
+    min-width: 2.1rem;
+    padding: 0 0.45rem;
+    border-radius: 2px;
+    border: 1px solid #4a5159;
+    background: linear-gradient(#343c38, #262d29);
+    color: #7f8782;
+    font-size: 0.68rem;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    box-sizing: border-box;
+  }
+  .waterfall-row .btn-group button:hover {
+    filter: none;
+    border-color: #5f8fd6;
+  }
+  .waterfall-row .btn-group button.active {
+    background: linear-gradient(#2f62b3, #1d4585);
+    border-color: #5f8fd6;
+    color: #c3cad3;
+  }
+  .waterfall-row select.scope-span-select {
+    height: 1.15rem;
+    padding: 0 0.3rem;
+    font-size: 0.72rem;
+    color: #dde1dd;
+    background: #151a17;
+    border: 1px solid #4a5159;
+    border-radius: 3px;
+    box-sizing: border-box;
+  }
+  /* Max Hold / Smooth / Auto checkboxes: the same toggle-pill look as
+     open705's own label.sw, done with :has() instead of touching the
+     existing <label><input><text></label> markup/JS. */
+  .waterfall-row .scope-auto-label {
+    height: 1rem;
+    padding: 0 0.5rem;
+    border-radius: 2px;
+    border: 1px solid #4a5159;
+    background: linear-gradient(#343c38, #262d29);
+    color: #7f8782;
+    font-size: 0.68rem;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    box-sizing: border-box;
+  }
+  .waterfall-row .scope-auto-label:has(input:checked) {
+    background: linear-gradient(#2f62b3, #1d4585);
+    border-color: #5f8fd6;
+    color: #c3cad3;
+  }
   .scope-grid-info {
     display: inline; /* "Grid Xk" (Nutzer-Wunsch 2026-11-30: "am Handy nicht darstellen, nur am Desktop") */
   }
