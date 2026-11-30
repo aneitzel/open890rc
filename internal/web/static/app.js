@@ -3446,6 +3446,7 @@ for (let ch = 1; ch <= 6; ch++) {
     animating: false,
     animPerf: 0,
     animLengthSec: 0,
+    lastSyncedElapsed: -1,
   });
 }
 // Drives the smooth 0-100% progress fill for whichever row has r.animating
@@ -3567,14 +3568,28 @@ function updateTxMsgOverlay(state) {
     const lengthSec = chState.registered ? chState.lengthSec : 0;
     const interpolating = isActive && lengthSec > 0 && (state.voiceMsgOp === 1 || state.voiceMsgOp === 5);
     if (interpolating) {
-      // Resync to the radio's own elapsed reading on every broadcast so
-      // network/processing latency can't accumulate into visible drift —
-      // the animation frame loop fills in the gaps between these updates.
-      r.animPerf = performance.now() - state.voiceMsgElapsedSec * 1000;
+      // Resync ONLY when the radio's elapsed reading actually ticked forward
+      // (Nutzer-Report, 2026-11-30: the bar "wackelt hin und her" instead of
+      // running steadily) — a state broadcast fires far more often than once
+      // a second (S-meter updates etc.), and voiceMsgElapsedSec only changes
+      // once a second. Re-deriving the anchor on EVERY broadcast from that
+      // SAME (unchanged) integer, using an ever-later performance.now(), kept
+      // dragging the anchor closer to "now" within each one-second window —
+      // the animation frame loop's interpolated percentage visibly dipped
+      // back down and had to re-climb at every single broadcast, which is
+      // exactly the back-and-forth wobble reported. Only touching the anchor
+      // when the integer itself changes (or when a row just started
+      // animating) keeps it fixed for an entire second at a time, so the
+      // rAF loop below climbs smoothly instead of being constantly nudged.
+      if (!r.animating || r.lastSyncedElapsed !== state.voiceMsgElapsedSec) {
+        r.animPerf = performance.now() - state.voiceMsgElapsedSec * 1000;
+        r.lastSyncedElapsed = state.voiceMsgElapsedSec;
+      }
       r.animLengthSec = lengthSec;
       r.animating = true;
     } else {
       r.animating = false;
+      r.lastSyncedElapsed = -1;
       const pct = isActive && lengthSec > 0 ? Math.min(100, (state.voiceMsgElapsedSec / lengthSec) * 100) : 0;
       r.nameFill.style.width = `${pct}%`;
     }
