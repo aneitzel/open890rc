@@ -495,12 +495,15 @@
           <span id="ft8-status" class="chat-online"></span>
           <button type="button" id="ft8-min" class="chat-min" title="Verkleinern">&minus;</button>
         </div>
-        <div class="ft8-cols">
-          <span class="r">SNR</span>
-          <span class="r">Hz</span>
+        <!-- Click a column to sort by it (Nutzer-Wunsch 2026-11-30, "genau wie in
+             open705"), see app.js's FT8_SORT/ft8Cmp/ft8Render; "Nachricht" itself
+             isn't sortable, same as open705's own FT8_SORT. -->
+        <div id="ft8-cols" class="ft8-cols">
+          <span class="snr sortable" data-col="snr">SNR</span>
+          <span class="hz sortable" data-col="hz">Hz</span>
           <span class="txt">Nachricht</span>
-          <span class="country">Land</span>
-          <span class="r">km</span>
+          <span class="country sortable" data-col="country">Land</span>
+          <span class="km sortable" data-col="km">km</span>
         </div>
         <div id="ft8-log" class="chat-log ft8-log"></div>
       </div>

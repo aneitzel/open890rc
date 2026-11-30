@@ -5538,10 +5538,20 @@ main.controls-off #scope-toggle-button.active {
     display: block;
   }
 }
+/* --ft8-bg-alpha: set from app.js's ft8ApplyOpacity (the "Transparenz
+   Fenster" slider) — drives the PANEL BACKGROUND's own alpha directly,
+   overriding .chat-panel's shared rgba(8,10,14,0.82) default, instead of the
+   element's CSS `opacity` (Nutzer-Report, 2026-11-30: "100% sind nicht 100%,
+   ich kann immer noch hindurchsehen" — opacity scales the whole element
+   down from whatever it already was, so 100% never actually reached fully
+   opaque; this way 100% is genuinely solid, and log text stays fully
+   legible at any setting, only the background behind it changes). */
 .ft8-panel {
+  --ft8-bg-alpha: 0.82;
   min-width: 360px;
   width: min(620px, calc(100vw - 80px));
   height: 200px;
+  background: rgba(8, 10, 14, var(--ft8-bg-alpha));
 }
 .ft8-log {
   font-variant-numeric: tabular-nums;
@@ -5549,7 +5559,11 @@ main.controls-off #scope-toggle-button.active {
 /* .ft8-cols (the fixed header row, just above .ft8-log) shares the exact
    same column classes/widths as .ft8-line (one row per decoded message), so
    the two line up — same reasoning as .ascope's filter overlay matching its
-   axis. */
+   axis. Each column has its OWN fixed flex-basis (flex: 0 0 <width>, not
+   just min-width) — Nutzer-Report, 2026-11-30, screenshot: sharing one "r"
+   class between SNR/Hz/km left each row's own widest digit count (a row
+   with a 4-digit Hz value vs. one with 3 digits) stretch that row's columns
+   differently from its neighbours, so they didn't actually line up. */
 .ft8-cols,
 .ft8-line {
   display: flex;
@@ -5563,11 +5577,27 @@ main.controls-off #scope-toggle-button.active {
   color: rgba(255, 255, 255, 0.45);
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
-.ft8-cols .r,
-.ft8-line .r {
-  flex: none;
-  min-width: 2.6em;
+.ft8-cols .snr,
+.ft8-line .snr {
+  flex: 0 0 2.2em;
+}
+.ft8-cols .hz,
+.ft8-line .hz {
+  flex: 0 0 2.8em;
+}
+.ft8-cols .km,
+.ft8-line .km {
+  flex: 0 0 4.4em; /* fits "1102 km" (7 chars) without wrapping — 3.6em was too narrow, found live (Nutzer-Report 2026-11-30) */
+}
+.ft8-cols .snr,
+.ft8-line .snr,
+.ft8-cols .hz,
+.ft8-line .hz,
+.ft8-cols .km,
+.ft8-line .km {
+  min-width: 0;
   text-align: right;
+  white-space: nowrap;
   color: rgba(255, 255, 255, 0.55);
 }
 .ft8-cols .txt,
@@ -5578,8 +5608,8 @@ main.controls-off #scope-toggle-button.active {
 }
 .ft8-cols .country,
 .ft8-line .country {
-  flex: none;
-  width: 6.5em;
+  flex: 0 0 6.5em;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5592,6 +5622,26 @@ main.controls-off #scope-toggle-button.active {
   color: rgba(255, 255, 255, 0.45);
   font-style: italic;
   margin: 0.2rem 0;
+}
+/* Sortable column headers (Nutzer-Wunsch, 2026-11-30: "genau wie in
+   open705") — click SNR/Hz/Land/km to sort by that column, the small arrow
+   (app.js sets data-arrow) shows direction; "Nachricht" itself isn't
+   sortable (no .sortable class there), same as open705's own FT8_SORT. */
+.ft8-cols .sortable {
+  cursor: pointer;
+  user-select: none;
+}
+.ft8-cols .sortable:hover {
+  color: rgba(255, 255, 255, 0.7);
+}
+.ft8-cols .sortable.sorted {
+  color: #f2c94c;
+}
+.ft8-cols .sortable::after {
+  content: attr(data-arrow);
+  margin-left: 0.15em;
+  display: inline-block;
+  width: 0.7em;
 }
 /* Small source credit under the FT8 settings' country-DB upload button. */
 .ft8-cty-hint {

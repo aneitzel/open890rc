@@ -7121,13 +7121,18 @@ function ft8LineEl(l) {
   // columns: SNR, Hz (audio offset within the passband), the message itself,
   // country of the sender (cty.dat, server-side), distance from the own
   // locator (FT8 settings, long press on the FT8 button) - 0/unknown shows
-  // as blank, same as open705's own km column.
+  // as blank, same as open705's own km column. Each has its own class/fixed
+  // width (style.css), not a shared "r" for every right-aligned number -
+  // sharing one class left every column's width at the mercy of whichever
+  // row had the widest digit count (SNR/Hz/Km are very different typical
+  // widths), so neighbouring rows visibly didn't line up (Nutzer-Report,
+  // 2026-11-30, screenshot).
   const cells = [
-    [String(l.snr), "r"],
-    [String(Math.round(l.hz)), "r"],
+    [String(l.snr), "snr"],
+    [String(Math.round(l.hz)), "hz"],
     [l.text, "txt"],
     [l.country || "", "country"],
-    [l.km ? `${l.km} km` : "", "r"],
+    [l.km ? `${l.km} km` : "", "km"],
   ];
   for (const [t, cls] of cells) {
     const s = document.createElement("span");
@@ -7138,21 +7143,82 @@ function ft8LineEl(l) {
   d.title = l.text + (l.country ? ` - ${l.country}` : "");
   return d;
 }
+// Column sort (Nutzer-Wunsch 2026-11-30: "genau wie in open705") - click SNR/
+// Hz/Land/km in the header to sort the decoded lines by that column (slot
+// notes drop out of view while sorted, same as open705): first click
+// strongest/lowest/A-Z/farthest first, second click the other way round,
+// third click back to arrival order. Ported from open705's own FT8_SORT/
+// ft8Cmp/ft8Render.
+const ft8Sort = { col: "", dir: 1 };
+const FT8_SORT = {
+  snr: { get: (l) => l.snr, first: -1, dedupe: true },
+  hz: { get: (l) => l.hz, first: 1 },
+  country: { get: (l) => l.country || "", first: 1, text: true, dedupe: true },
+  km: { get: (l) => l.km || 0, first: -1, dedupe: true },
+};
+function ft8Cmp(a, b) {
+  const s = FT8_SORT[ft8Sort.col];
+  const va = s.get(a);
+  const vb = s.get(b);
+  const ea = s.text ? va === "" : va === 0 && ft8Sort.col === "km";
+  const eb = s.text ? vb === "" : vb === 0 && ft8Sort.col === "km";
+  if (ea !== eb) return ea ? 1 : -1; // empty values at the end, whichever way it is sorted
+  const c = s.text ? va.localeCompare(vb, "de") : va - vb;
+  return c * s.first * ft8Sort.dir;
+}
 function ft8Render() {
   const frag = document.createDocumentFragment();
-  for (const r of ft8Rows) {
-    if (r.line) {
-      frag.appendChild(ft8LineEl(r.line));
-    } else {
-      const d = document.createElement("div");
-      d.className = "ft8-note";
-      d.textContent = r.note;
-      frag.appendChild(d);
+  if (ft8Sort.col) {
+    let lines = ft8Rows.filter((r) => r.line).map((r) => r.line);
+    if (FT8_SORT[ft8Sort.col].dedupe) {
+      // sorted by SNR, country or distance: the same station with the same
+      // value is shown once (the latest) - otherwise one station heard many
+      // times over would just repeat itself down the whole sorted list.
+      const seen = new Map();
+      for (const l of lines) {
+        const key = (l.call || l.text) + "|" + FT8_SORT[ft8Sort.col].get(l);
+        seen.delete(key);
+        seen.set(key, l);
+      }
+      lines = [...seen.values()];
+    }
+    lines.sort(ft8Cmp); // stable: equal values keep the order they came in
+    for (const l of lines) frag.appendChild(ft8LineEl(l));
+  } else {
+    for (const r of ft8Rows) {
+      if (r.line) {
+        frag.appendChild(ft8LineEl(r.line));
+      } else {
+        const d = document.createElement("div");
+        d.className = "ft8-note";
+        d.textContent = r.note;
+        frag.appendChild(d);
+      }
     }
   }
   ft8LogEl.textContent = "";
   ft8LogEl.appendChild(frag);
-  ft8LogEl.scrollTop = ft8LogEl.scrollHeight;
+  if (!ft8Sort.col) ft8LogEl.scrollTop = ft8LogEl.scrollHeight;
+  for (const h of document.querySelectorAll("#ft8-cols .sortable")) {
+    const on = h.dataset.col === ft8Sort.col;
+    h.classList.toggle("sorted", on);
+    h.dataset.arrow = on ? (FT8_SORT[ft8Sort.col].first * ft8Sort.dir < 0 ? "▼" : "▲") : "";
+  }
+}
+for (const h of document.querySelectorAll("#ft8-cols .sortable")) {
+  h.addEventListener("click", () => {
+    const col = h.dataset.col;
+    if (ft8Sort.col !== col) {
+      ft8Sort.col = col;
+      ft8Sort.dir = 1;
+    } else if (ft8Sort.dir === 1) {
+      ft8Sort.dir = -1;
+    } else {
+      ft8Sort.col = "";
+      ft8Sort.dir = 1;
+    }
+    ft8Render();
+  });
 }
 // Shared by ft8Add (one live slot) and ft8History (every slot decoded so far,
 // for a browser that joins later) - render only once per call from the
@@ -7321,8 +7387,20 @@ const ft8LocatorInput = document.getElementById("ft8-locator-input");
 const ft8CtyFileInput = document.getElementById("ft8-cty-file");
 const ft8CtyStatusEl = document.getElementById("ft8-cty-status");
 const FT8_OPACITY_KEY = "open890rc.ft8Opacity";
+// Sets the PANEL BACKGROUND's own alpha (a CSS variable .ft8-panel's
+// background reads, see style.css), not the element's CSS `opacity` -
+// Nutzer-Report, 2026-11-30: "100% sind nicht 100%, ich kann immer noch
+// hindurchsehen". That was because CSS opacity scales the whole element
+// (including its already-partially-transparent chat-style background,
+// rgba(8,10,14,0.82)) down from whatever it already was - 100% on the
+// slider just meant "no further change" to an already-see-through window,
+// never truly opaque. Driving the background colour's own alpha instead
+// means 100% is genuinely solid black, and the text/log content itself
+// stays fully legible at any setting (real transparency only affects what's
+// behind the window, not what's drawn on it - same as every other app's own
+// "window transparency" setting).
 function ft8ApplyOpacity(pct) {
-  ft8Panel.style.opacity = pct / 100;
+  ft8Panel.style.setProperty("--ft8-bg-alpha", pct / 100);
   ft8OpacityValueEl.textContent = `${pct}%`;
 }
 let ft8OpacityPct = 100;
