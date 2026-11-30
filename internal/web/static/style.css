@@ -611,7 +611,7 @@ main {
      (only its background/border), so without this the waterfall's square
      pixel data would bleed past the rounded corners below. */
   overflow: hidden;
-  border-radius: 14px;
+  border-radius: 6px;
   /* A long press on the scope must not start iOS text selection or the callout menu
      (Nutzer-Wunsch 2026-10-21); dragging and tapping are handled by the overlay below. */
   -webkit-user-select: none;
