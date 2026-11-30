@@ -3015,7 +3015,7 @@ function syncTxAtten(state) {
   }
 }
 
-// TX SWR protection trip point ("TX Protektion:", Nutzer-Wunsch, 2026-11-30:
+// TX SWR protection trip point ("TX/SWR Protection:", Nutzer-Wunsch, 2026-11-30:
 // was a hardcoded 3.0:1 in cmd/open890rc/main.go, now adjustable) — same
 // tenths-of-the-ratio wire value/slider pattern as MIC PCM Scaling above,
 // range 1.5:1-6.0:1 (15-60 tenths), pure local server setting like that one.
