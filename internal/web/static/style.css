@@ -5624,10 +5624,21 @@ main.controls-off #scope-toggle-button.active {
 .ft8-line .country {
   flex: 0 0 var(--ft8-w-country);
   min-width: 0;
+  color: rgba(255, 255, 255, 0.45);
+}
+/* Ellipsis-overflow on the LOG LINE's own country cell only (country names
+   can be long) — Nutzer-Report, 2026-11-30: "der Ziehgriff fehlt [bei Land]".
+   Having this on the HEADER cell too (shared selector with the line above,
+   until this fix) clipped the resize handle living inside it: overflow:
+   hidden clips any descendant that renders outside its own box, including
+   one that's position:absolute, regardless of z-index — snr/hz/km never had
+   this problem because only .country carries overflow:hidden at all. The
+   header's own label ("Land") never needs eliding, so it simply doesn't get
+   this rule. */
+.ft8-line .country {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: rgba(255, 255, 255, 0.45);
 }
 /* Drag handle at the right edge of a resizable header cell (snr/hz/country/
    km — "Nachricht" fills whatever space is left over, nothing to drag).
