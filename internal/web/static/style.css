@@ -5577,17 +5577,31 @@ main.controls-off #scope-toggle-button.active {
   color: rgba(255, 255, 255, 0.45);
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
+/* Column widths as CSS variables (Nutzer-Wunsch, 2026-11-30: "Länderspalte
+   breiter machen, oder besser die Spaltenbreite anpassbar machen") — set
+   here as defaults, overridden per-column by app.js's drag handles
+   (ft8ColResize, inline style on #ft8 itself so both the header and every
+   log line read the same value) and persisted per browser in localStorage.
+   Land's own default widened from the earlier fixed 6.5em (~62px) to 130px,
+   since most country names from cty.dat don't fit 6.5em without eliding —
+   still just a default now, the handle lets it go wider/narrower. */
+.ft8 {
+  --ft8-w-snr: 32px;
+  --ft8-w-hz: 42px;
+  --ft8-w-country: 130px;
+  --ft8-w-km: 62px;
+}
 .ft8-cols .snr,
 .ft8-line .snr {
-  flex: 0 0 2.2em;
+  flex: 0 0 var(--ft8-w-snr);
 }
 .ft8-cols .hz,
 .ft8-line .hz {
-  flex: 0 0 2.8em;
+  flex: 0 0 var(--ft8-w-hz);
 }
 .ft8-cols .km,
 .ft8-line .km {
-  flex: 0 0 4.4em; /* fits "1102 km" (7 chars) without wrapping — 3.6em was too narrow, found live (Nutzer-Report 2026-11-30) */
+  flex: 0 0 var(--ft8-w-km);
 }
 .ft8-cols .snr,
 .ft8-line .snr,
@@ -5608,12 +5622,38 @@ main.controls-off #scope-toggle-button.active {
 }
 .ft8-cols .country,
 .ft8-line .country {
-  flex: 0 0 6.5em;
+  flex: 0 0 var(--ft8-w-country);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: rgba(255, 255, 255, 0.45);
+}
+/* Drag handle at the right edge of a resizable header cell (snr/hz/country/
+   km — "Nachricht" fills whatever space is left over, nothing to drag).
+   The header cell itself needs position:relative for this absolute handle
+   to anchor to; sits slightly outside the cell's own box (right: -0.5rem)
+   so it straddles the gap between columns, same idea as a spreadsheet's
+   column-border drag target. */
+.ft8-cols .snr,
+.ft8-cols .hz,
+.ft8-cols .country,
+.ft8-cols .km {
+  position: relative;
+}
+.ft8-col-resize {
+  position: absolute;
+  top: -0.2rem;
+  bottom: -0.3rem;
+  right: -0.5rem;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.ft8-col-resize:hover,
+.ft8-col-resize.dragging {
+  background: rgba(255, 255, 255, 0.15);
 }
 .ft8-line.cq .txt {
   color: #f2c94c;

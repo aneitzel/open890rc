@@ -7206,7 +7206,8 @@ function ft8Render() {
   }
 }
 for (const h of document.querySelectorAll("#ft8-cols .sortable")) {
-  h.addEventListener("click", () => {
+  h.addEventListener("click", (e) => {
+    if (e.target.closest(".ft8-col-resize")) return; // a resize drag ended here, not a sort click
     const col = h.dataset.col;
     if (ft8Sort.col !== col) {
       ft8Sort.col = col;
@@ -7219,6 +7220,59 @@ for (const h of document.querySelectorAll("#ft8-cols .sortable")) {
     }
     ft8Render();
   });
+}
+// Column widths (Nutzer-Wunsch, 2026-11-30: "Länderspalte breiter machen,
+// oder besser die Spaltenbreite anpassbar machen") - a drag handle at the
+// right edge of each fixed-width header cell (snr/hz/country/km) sets that
+// column's own --ft8-w-<col> CSS variable (style.css) on #ft8 itself, so
+// both the header and every log line (which share the same classes/vars)
+// resize together. Persisted per browser, one key per column.
+const FT8_COL_W_MIN = { snr: 24, hz: 24, country: 50, km: 40 };
+const FT8_COL_W_MAX = 320;
+function ft8ColWidthKey(col) {
+  return `open890rc.ft8ColW.${col}`;
+}
+function ft8ApplyColWidth(col, px) {
+  ft8El.style.setProperty(`--ft8-w-${col}`, `${px}px`);
+}
+for (const col of Object.keys(FT8_COL_W_MIN)) {
+  try {
+    const v = Number(localStorage.getItem(ft8ColWidthKey(col)));
+    if (Number.isFinite(v) && v >= FT8_COL_W_MIN[col] && v <= FT8_COL_W_MAX) ft8ApplyColWidth(col, v);
+  } catch (e) {
+    // default width (style.css)
+  }
+}
+for (const handle of document.querySelectorAll(".ft8-col-resize")) {
+  const col = handle.dataset.resize;
+  let startX = 0;
+  let startWidth = 0;
+  let dragging = false;
+  handle.addEventListener("pointerdown", (e) => {
+    e.stopPropagation(); // must not also start a header drag/sort click
+    dragging = true;
+    handle.classList.add("dragging");
+    startX = e.clientX;
+    startWidth = handle.parentElement.getBoundingClientRect().width;
+    handle.setPointerCapture(e.pointerId);
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    const w = Math.max(FT8_COL_W_MIN[col], Math.min(FT8_COL_W_MAX, Math.round(startWidth + (e.clientX - startX))));
+    ft8ApplyColWidth(col, w);
+  });
+  handle.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("dragging");
+    const w = getComputedStyle(handle.parentElement).width;
+    try {
+      localStorage.setItem(ft8ColWidthKey(col), String(parseFloat(w)));
+    } catch (err) {
+      // the drag still worked, just won't persist
+    }
+  });
+  handle.addEventListener("click", (e) => e.stopPropagation()); // never bubble to the sort click
 }
 // Shared by ft8Add (one live slot) and ft8History (every slot decoded so far,
 // for a browser that joins later) - render only once per call from the
