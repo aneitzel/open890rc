@@ -3351,8 +3351,9 @@ txMsgRecButton.addEventListener("click", async () => {
   txMsgRecDeadline = performance.now() + 15000; // covers a slow mic start
   if (recording) {
     // Order (Nutzer-Wunsch 2026-10-30): "ready" first, then the source (LAN),
-    // then the mic streams so the radio's ALC settles, then (200 ms later,
-    // shortened from 400 ms on Nutzer-Wunsch 2026-11-30) the start.
+    // then the mic streams so the radio's ALC settles, then (300 ms later,
+    // shortened from 400 ms, then 200 ms, now settled at 300 ms on
+    // Nutzer-Wunsch 2026-11-30) the start.
     send({ type: "prepareVoiceMsgRecording", channel: txMsgSelectedChannel, value: source });
     // recording uses the same MIC PCM Scaling Faktor (TXG) as a normal
     // transmission (Nutzer-Wunsch 2026-11-29) - no separate level anymore.
@@ -3362,7 +3363,7 @@ txMsgRecButton.addEventListener("click", async () => {
     } catch {
       // a failed mic start is reported by audio.js itself
     }
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 300));
     txMsgRecDeadline = performance.now() + 5000;
   } else {
     txMsgRecMic = false;

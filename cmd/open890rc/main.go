@@ -549,12 +549,12 @@ func main() {
 	// connected browser's TX audio goes through the same TXSender, so this
 	// can't be per-browser like the client-side Mic Gain slider). Tenths of
 	// a percent of full scale (originally 90 = 9.0%, the ballpark measured
-	// from that capture; default raised to 300 = 30.0% on Nutzer-Wunsch,
-	// 2026-11-30, matching the value found to work well in practice).
-	// Voice message recording (SetVoiceMsgRecording below) uses this same
-	// value too, instead of its own separate hardcoded level.
+	// from that capture; raised to 300 = 30.0%, then settled at 150 = 15.0%
+	// on Nutzer-Wunsch, 2026-11-30). Voice message recording
+	// (SetVoiceMsgRecording below) uses this same value too, instead of its
+	// own separate hardcoded level.
 	var txAttenTenths atomic.Int64
-	txAttenTenths.Store(300)
+	txAttenTenths.Store(150)
 	if data, ok := cfgStore.Read("txaudio"); ok {
 		var c struct {
 			Tenths int `json:"tenths"`
