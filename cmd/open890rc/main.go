@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,6 +60,57 @@ func envBoolOr(key string, fallback bool) bool {
 		}
 	}
 	return fallback
+}
+
+// readSysLoad reads the server's own CPU/RAM utilization for the Traffic
+// window (Nutzer-Wunsch, 2026-11-30). Linux-only (/proc), returns ok=false on
+// any other OS or if the files are missing/unparsable — the caller then just
+// skips sending that round, no error needed for what is a cosmetic readout.
+func readSysLoad() (cpuPct, ramPct float64, ok bool) {
+	loadData, err := os.ReadFile("/proc/loadavg")
+	if err != nil {
+		return 0, 0, false
+	}
+	fields := strings.Fields(string(loadData))
+	if len(fields) == 0 {
+		return 0, 0, false
+	}
+	load1, err := strconv.ParseFloat(fields[0], 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	cpus := runtime.NumCPU()
+	if cpus < 1 {
+		cpus = 1
+	}
+	cpuPct = load1 / float64(cpus) * 100
+
+	memData, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0, 0, false
+	}
+	var memTotal, memAvailable float64
+	for _, line := range strings.Split(string(memData), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		val, err := strconv.ParseFloat(fields[1], 64)
+		if err != nil {
+			continue
+		}
+		switch strings.TrimSuffix(fields[0], ":") {
+		case "MemTotal":
+			memTotal = val
+		case "MemAvailable":
+			memAvailable = val
+		}
+	}
+	if memTotal <= 0 {
+		return 0, 0, false
+	}
+	ramPct = (memTotal - memAvailable) / memTotal * 100
+	return cpuPct, ramPct, true
 }
 
 // wantMeter is the extra radio meter ("alc" = RM1, "id" = RM4, "" = none) a
@@ -431,6 +483,25 @@ func main() {
 		h.Broadcast(snap)
 	}
 
+	// Server-Auslastung im Traffic-Fenster (Nutzer-Wunsch, 2026-11-30): CPU-
+	// Last (1-Minuten-Mittel aus /proc/loadavg, auf die Kernzahl bezogen) und
+	// RAM-Auslastung (aus /proc/meminfo) — Linux-spezifisch (einziges
+	// Zielsystem ist der Pi), auf anderen Betriebssystemen (lokale
+	// Entwicklung) liefert readSysLoad einfach ok=false und es wird
+	// nichts gesendet. Eigener leichter Broadcast statt Teil von
+	// broadcastState/Snapshot, da dieser sonst bei jedem S-Meter-Update
+	// (mehrmals/Sekunde) unnötig /proc neu lesen würde.
+	go func() {
+		for range time.Tick(3 * time.Second) {
+			cpuPct, ramPct, ok := readSysLoad()
+			if !ok {
+				continue
+			}
+			payload, _ := json.Marshal(map[string]any{"type": "serverLoad", "cpu": cpuPct, "ram": ramPct})
+			h.Broadcast(payload)
+		}
+	}()
+
 	// Auto Power OFF (Nutzer-Wunsch, 2026-11-07): "the radio just sits there
 	// unused" when nobody's connected — an optional idle timeout that
 	// switches it off itself (also switching the PA off first, same as the
@@ -645,7 +716,40 @@ func main() {
 	// swrTripped is re-armed the moment TX ends, so one trip doesn't
 	// permanently latch the radio into refusing to transmit.
 	var swrTripped atomic.Bool
-	const swrProtectLimit = 3.0
+	// swrProtectLimitTenths: the trip point, as tenths of the SWR ratio
+	// (30 = 3.0:1, the previous hardcoded default) — same scaled-integer
+	// convention as txAttenTenths above, now adjustable via the "TX
+	// Protektion:" slider in Server Settings (Nutzer-Wunsch, 2026-11-30:
+	// "ist die einstellbar?"), range 1.5:1-6.0:1 (15-60 tenths).
+	var swrProtectLimitTenths atomic.Int64
+	swrProtectLimitTenths.Store(30)
+	if data, ok := cfgStore.Read("swrprotect"); ok {
+		var c struct {
+			Tenths int `json:"tenths"`
+		}
+		if json.Unmarshal(data, &c) == nil && c.Tenths >= 15 && c.Tenths <= 60 {
+			swrProtectLimitTenths.Store(int64(c.Tenths))
+		}
+	}
+	st.SetSWRProtectLimit(float64(swrProtectLimitTenths.Load()) / 10)
+	setSWRProtectLimit := func(tenths int) error {
+		if tenths < 15 {
+			tenths = 15
+		}
+		if tenths > 60 {
+			tenths = 60
+		}
+		swrProtectLimitTenths.Store(int64(tenths))
+		st.SetSWRProtectLimit(float64(tenths) / 10)
+		data, _ := json.Marshal(struct {
+			Tenths int `json:"tenths"`
+		}{tenths})
+		if err := cfgStore.Write("swrprotect", data); err != nil {
+			log.Printf("main: saving SWR protection limit to %s failed: %v", *configFile, err)
+		}
+		broadcastState()
+		return nil
+	}
 	enforceSWRProtection := func() {
 		snap := st.Snapshot()
 		if !(snap.TX || snap.AmpTX) {
@@ -662,7 +766,8 @@ func main() {
 		if snap.AmpOn {
 			swr = snap.AmpSWR
 		}
-		if swr <= swrProtectLimit {
+		limit := float64(swrProtectLimitTenths.Load()) / 10
+		if swr <= limit {
 			return
 		}
 		swrTripped.Store(true)
@@ -671,7 +776,7 @@ func main() {
 				log.Printf("main: SWR protection: aborting TX failed: %v", err)
 			}
 		}
-		log.Printf("main: SWR protection tripped (SWR %.1f > %.1f:1), TX aborted", swr, swrProtectLimit)
+		log.Printf("main: SWR protection tripped (SWR %.1f > %.1f:1), TX aborted", swr, limit)
 		if payload, err := json.Marshal(map[string]string{"type": "txSwrAbort"}); err == nil {
 			h.Broadcast(payload)
 		}
@@ -2995,24 +3100,25 @@ func main() {
 	}
 
 	controls := web.Controls{
-		ConnectAmp:        userConnectAmp,
-		SetAmpAuto:        setAmpAuto,
-		SetAmpTxTimeout:   setAmpTxTimeout,
-		SetAmpMaxPower:    setAmpMaxPower,
-		AmpPowerOn:        ampDo((*spe.Amp).PowerOn),
-		AmpPowerOff:       ampDo((*spe.Amp).PowerOff),
-		AmpToggleOper:     ampDo((*spe.Amp).ToggleOperate),
-		AmpCycleLevel:     ampDo((*spe.Amp).CyclePowerLevel),
-		AmpCycleAntenna:   ampDo((*spe.Amp).CycleAntenna),
-		AmpTune:           paTune,
-		Connect:           connectFromUI,
-		SetKnsAuto:        setKnsAuto,
-		SetAutoOffMinutes: setAutoOffMinutes,
-		RadioPower:        radioPower,
-		SetKnsMac:         setKnsMac,
-		SetFrequency:      setFrequency,
-		SetMode:           setMode,
-		SetBand:           setBand,
+		ConnectAmp:         userConnectAmp,
+		SetAmpAuto:         setAmpAuto,
+		SetAmpTxTimeout:    setAmpTxTimeout,
+		SetAmpMaxPower:     setAmpMaxPower,
+		AmpPowerOn:         ampDo((*spe.Amp).PowerOn),
+		AmpPowerOff:        ampDo((*spe.Amp).PowerOff),
+		AmpToggleOper:      ampDo((*spe.Amp).ToggleOperate),
+		AmpCycleLevel:      ampDo((*spe.Amp).CyclePowerLevel),
+		AmpCycleAntenna:    ampDo((*spe.Amp).CycleAntenna),
+		AmpTune:            paTune,
+		Connect:            connectFromUI,
+		SetKnsAuto:         setKnsAuto,
+		SetAutoOffMinutes:  setAutoOffMinutes,
+		SetSWRProtectLimit: setSWRProtectLimit,
+		RadioPower:         radioPower,
+		SetKnsMac:          setKnsMac,
+		SetFrequency:       setFrequency,
+		SetMode:            setMode,
+		SetBand:            setBand,
 		SetAGC: func(value string) error {
 			return sendEncoded(func() (string, error) { return cat.EncodeAGC(value) })
 		},

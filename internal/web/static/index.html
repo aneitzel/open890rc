@@ -638,6 +638,13 @@
       <input type="number" id="autooff-minutes" min="0" max="999" placeholder="0">
       <span>min</span>
     </label>
+    <label data-i18n-title title="TX wird automatisch abgebrochen, wenn das SWR diese Grenze überschreitet (ausser bei TUNE)">TX Protektion: <span class="ctrl-max" id="swr-protect-value"></span>
+      <div class="level-slider" id="swr-protect-level-slider">
+        <div class="level-slider-track"></div>
+        <div class="level-slider-fill" id="swr-protect-fill"></div>
+        <input type="range" id="swr-protect-slider" min="15" max="60" step="1" value="30">
+      </div>
+    </label>
     </div>
     <div class="overlay-tabpanel" data-tab="debug" hidden>
       <div class="debug-controls">
@@ -937,12 +944,14 @@
 
 <div id="traffic-overlay" class="overlay" hidden>
   <div class="overlay-panel">
-    <h2>Netzwerk-Traffic</h2>
+    <h2>Traffic / Auslastung</h2>
     <table class="latency-table">
       <tr><td>Status / Steuerung</td><td id="traf-ctrl"></td></tr>
       <tr><td id="traf-audio-label">RX-Audio</td><td id="traf-audio"></td></tr>
       <tr><td>Spektrum</td><td id="traf-scope"></td></tr>
       <tr class="latency-sum"><td>Summe</td><td id="traf-total"></td></tr>
+      <tr id="traf-cpu-row"><td>Server CPU-Last</td><td id="traf-cpu"></td></tr>
+      <tr id="traf-ram-row"><td>Server RAM</td><td id="traf-ram"></td></tr>
     </table>
     <div class="overlay-caption">Clients am Server:</div>
     <div class="client-list" id="client-list"></div>

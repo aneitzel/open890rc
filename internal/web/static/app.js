@@ -174,6 +174,19 @@ function updateTrafficOverlay(kbyte) {
   document.getElementById("traf-scope").textContent = fmt(kbyte.scope);
   document.getElementById("traf-total").textContent = fmt(kbyte.ctrl + kbyte.audio + kbyte.scope);
 }
+// Server CPU/RAM utilization (Nutzer-Wunsch, 2026-11-30), pushed by the
+// server every few seconds as its own "serverLoad" message (Linux/Pi only —
+// never arrives on other OSes, the rows then just stay hidden).
+const trafCpuRow = document.getElementById("traf-cpu-row");
+const trafRamRow = document.getElementById("traf-ram-row");
+function updateServerLoad(cpuPct, ramPct) {
+  trafCpuRow.hidden = false;
+  trafRamRow.hidden = false;
+  document.getElementById("traf-cpu").textContent = `${Math.round(cpuPct)}%`;
+  document.getElementById("traf-ram").textContent = `${Math.round(ramPct)}%`;
+}
+trafCpuRow.hidden = true;
+trafRamRow.hidden = true;
 let lastTrafficKbyte = { ctrl: 0, audio: 0, scope: 0 };
 setInterval(() => {
   const kbyte = {};
@@ -2999,6 +3012,33 @@ function syncTxAtten(state) {
   if (!txAttenDragging && state.txAttenTenths) {
     txAttenSlider.value = state.txAttenTenths;
     updateTxAttenLabel();
+  }
+}
+
+// TX SWR protection trip point ("TX Protektion:", Nutzer-Wunsch, 2026-11-30:
+// was a hardcoded 3.0:1 in cmd/open890rc/main.go, now adjustable) — same
+// tenths-of-the-ratio wire value/slider pattern as MIC PCM Scaling above,
+// range 1.5:1-6.0:1 (15-60 tenths), pure local server setting like that one.
+const swrProtectSlider = document.getElementById("swr-protect-slider");
+const swrProtectValueEl = document.getElementById("swr-protect-value");
+const swrProtectFillEl = document.getElementById("swr-protect-fill");
+function updateSwrProtectLabel() {
+  swrProtectValueEl.textContent = `${(Number(swrProtectSlider.value) / 10).toFixed(1)}:1`;
+  setLevelFill(swrProtectFillEl, swrProtectSlider);
+}
+let swrProtectDragging = false;
+swrProtectSlider.addEventListener("pointerdown", () => {
+  swrProtectDragging = true;
+});
+swrProtectSlider.addEventListener("input", updateSwrProtectLabel);
+swrProtectSlider.addEventListener("change", () => {
+  swrProtectDragging = false;
+  send({ type: "setSwrProtectLimit", value: Number(swrProtectSlider.value) });
+});
+function syncSwrProtect(state) {
+  if (!swrProtectDragging && state.swrProtectLimit) {
+    swrProtectSlider.value = Math.round(state.swrProtectLimit * 10);
+    updateSwrProtectLabel();
   }
 }
 
@@ -6255,6 +6295,7 @@ function applyState(state) {
   applyAmpState(state);
   syncJitterBuffer(state);
   syncTxAtten(state);
+  syncSwrProtect(state);
   syncVoipLevels(state);
   lastState = state;
   watchInfoExpiry();
@@ -6727,6 +6768,10 @@ function connect() {
       clientList = data.list || [];
       renderClientList();
       chatUpdateOnline();
+      return;
+    }
+    if (data.type === "serverLoad") {
+      updateServerLoad(data.cpu, data.ram);
       return;
     }
     if (data.type === "chatCleared") {

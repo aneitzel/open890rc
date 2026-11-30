@@ -46,71 +46,72 @@ var upgrader = websocket.Upgrader{
 
 // Controls are the radio-mutating actions a browser client can trigger.
 type Controls struct {
-	Connect           func(req ConnectRequest) error
-	SetKnsAuto        func(enabled bool) error
-	SetAutoOffMinutes func(minutes int) error
-	RadioPower        func(on bool) error
-	SetKnsMac         func(mac string) error
-	SetFrequency      func(hz int) error
-	SetMode           func(mode string) error
-	SetBand           func(band string) error
-	SetAGC            func(value string) error
-	SetNR             func(value int) error
-	SetATT            func(value int) error
-	SetPRE            func(value int) error
-	SetRIT            func(enabled bool) error
-	RITStep           func(up bool) error
-	RITClear          func() error
-	SetXIT            func(enabled bool) error
-	SetNB             func(which int, enabled bool) error
-	SetRFGain         func(value int) error
-	SetSquelch        func(value int) error
-	SetBC             func(value int) error
-	SetVFO            func(vfo string) error
-	SetNRSetting      func(which, v int) error
-	SetNBLevel        func(which, level int) error
-	SetNBType         func(typeB bool) error
-	SetNBDepth        func(v int) error
-	SetNBWidth        func(v int) error
-	SetNotch          func(on bool) error
-	SetNotchWidth     func(w int) error
-	SetNotchPos       func(pos int) error
-	SetTXEQ           func(on bool) error
-	SetTXEQEffect     func(effect int) error
-	SetRXEQ           func(on bool) error
-	SetRXEQEffect     func(effect int) error
-	SetEQBands        func(tx bool, raw []int) error
-	QueryEQBands      func(tx bool) error
-	SetTXMonitor      func(on bool) error
-	SetTXMonitorLevel func(level int) error
-	SetProc           func(enabled bool) error
-	SetProcType       func(hard bool) error
-	SetAnt            func(ant string) error
-	SetPower          func(value int) error
-	SetMicGain        func(value int) error
-	SetProcLevelIn    func(value int) error
-	SetProcLevelOut   func(value int) error
-	SetIFFilter       func(filter string) error
-	SetTuner          func(enabled bool) error
-	SetTune           func() error
-	SetMeterMode      func(mode string) error
-	SetTX             func(transmitting bool) error
-	SetAudioWidth     func(widthHz int) error
-	SetShift          func(hz int) error
-	SetJitterBuffer   func(ms int) error
-	SetVoipInLevel    func(level int) error
-	SetVoipOutLevel   func(level int) error
-	SetAPF            func(on bool) error
-	SetAPFShift       func(hz int) error
-	SetAPFBandwidth   func(idx int) error
-	SetSSBFilterMode  func(hiLoCut bool) error
-	SetAPFGain        func(gain int) error
-	SetLoCut          func(hz int) error
-	SetHiCut          func(hz int) error
-	SetScopeRate      func(rate string) error
-	SetScopeSpan      func(hz int) error
-	ResetRXAudio      func() error
-	Disconnect        func() error
+	Connect            func(req ConnectRequest) error
+	SetKnsAuto         func(enabled bool) error
+	SetAutoOffMinutes  func(minutes int) error
+	SetSWRProtectLimit func(tenths int) error
+	RadioPower         func(on bool) error
+	SetKnsMac          func(mac string) error
+	SetFrequency       func(hz int) error
+	SetMode            func(mode string) error
+	SetBand            func(band string) error
+	SetAGC             func(value string) error
+	SetNR              func(value int) error
+	SetATT             func(value int) error
+	SetPRE             func(value int) error
+	SetRIT             func(enabled bool) error
+	RITStep            func(up bool) error
+	RITClear           func() error
+	SetXIT             func(enabled bool) error
+	SetNB              func(which int, enabled bool) error
+	SetRFGain          func(value int) error
+	SetSquelch         func(value int) error
+	SetBC              func(value int) error
+	SetVFO             func(vfo string) error
+	SetNRSetting       func(which, v int) error
+	SetNBLevel         func(which, level int) error
+	SetNBType          func(typeB bool) error
+	SetNBDepth         func(v int) error
+	SetNBWidth         func(v int) error
+	SetNotch           func(on bool) error
+	SetNotchWidth      func(w int) error
+	SetNotchPos        func(pos int) error
+	SetTXEQ            func(on bool) error
+	SetTXEQEffect      func(effect int) error
+	SetRXEQ            func(on bool) error
+	SetRXEQEffect      func(effect int) error
+	SetEQBands         func(tx bool, raw []int) error
+	QueryEQBands       func(tx bool) error
+	SetTXMonitor       func(on bool) error
+	SetTXMonitorLevel  func(level int) error
+	SetProc            func(enabled bool) error
+	SetProcType        func(hard bool) error
+	SetAnt             func(ant string) error
+	SetPower           func(value int) error
+	SetMicGain         func(value int) error
+	SetProcLevelIn     func(value int) error
+	SetProcLevelOut    func(value int) error
+	SetIFFilter        func(filter string) error
+	SetTuner           func(enabled bool) error
+	SetTune            func() error
+	SetMeterMode       func(mode string) error
+	SetTX              func(transmitting bool) error
+	SetAudioWidth      func(widthHz int) error
+	SetShift           func(hz int) error
+	SetJitterBuffer    func(ms int) error
+	SetVoipInLevel     func(level int) error
+	SetVoipOutLevel    func(level int) error
+	SetAPF             func(on bool) error
+	SetAPFShift        func(hz int) error
+	SetAPFBandwidth    func(idx int) error
+	SetSSBFilterMode   func(hiLoCut bool) error
+	SetAPFGain         func(gain int) error
+	SetLoCut           func(hz int) error
+	SetHiCut           func(hz int) error
+	SetScopeRate       func(rate string) error
+	SetScopeSpan       func(hz int) error
+	ResetRXAudio       func() error
+	Disconnect         func() error
 	// OnAllClientsGone is called once, clientIdleRestoreDelay after the last
 	// connected /ws client disconnected, if the server is STILL clientless at
 	// that point (a client reconnecting within the delay cancels it — see
@@ -576,6 +577,8 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		err = s.controls.SetKnsAuto(msg.Enabled)
 	case "setAutoOffMinutes":
 		err = s.controls.SetAutoOffMinutes(msg.Value)
+	case "setSwrProtectLimit":
+		err = s.controls.SetSWRProtectLimit(msg.Value)
 	case "setFreq":
 		err = s.controls.SetFrequency(msg.Hz)
 	case "setMode":

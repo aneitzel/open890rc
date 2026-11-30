@@ -95,6 +95,10 @@ type State struct {
 	// owns the actual idle-detection/shutoff logic; this is just the
 	// configured value, for display and persistence).
 	autoOffMinutes int
+	// TX SWR protection trip point, as an SWR ratio (e.g. 3.0 = 3.0:1 --
+	// cmd/open890rc/main.go owns the actual enforcement, this is just the
+	// configured value, for display/persistence, see SetSWRProtectLimit).
+	swrProtectLimit float64
 	// TX audio level sent to the radio, in tenths of a percent of full
 	// scale (90 = 9.0%, see internal/audio/tx.go's TXAttenuation) -- a
 	// global setting, applies to every connected browser's TX audio, not
@@ -333,6 +337,14 @@ func (s *State) SetAutoOffMinutes(minutes int) {
 	s.autoOffMinutes = minutes
 }
 
+// SetSWRProtectLimit records the configured TX SWR protection trip point
+// (as an SWR ratio, e.g. 3.0), for display and persistence.
+func (s *State) SetSWRProtectLimit(limit float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.swrProtectLimit = limit
+}
+
 // SetTXAttenTenths records the configured TX audio level (tenths of a
 // percent of full scale), for display and persistence.
 func (s *State) SetTXAttenTenths(tenths int) {
@@ -462,6 +474,7 @@ type Snapshot struct {
 	KnsAuto              bool                  `json:"knsAuto"`
 	KnsMac               string                `json:"knsMac"`
 	AutoOffMinutes       int                   `json:"autoOffMinutes"`
+	SWRProtectLimit      float64               `json:"swrProtectLimit"`
 	TxAttenTenths        int                   `json:"txAttenTenths"`
 	AmpTxTimeout         int                   `json:"ampTxTimeout"`
 	AmpMaxPowerW         int                   `json:"ampMaxPowerW"`
@@ -1338,6 +1351,7 @@ func (s *State) Snapshot() Snapshot {
 		KnsAuto:              s.knsAuto,
 		KnsMac:               s.knsMac,
 		AutoOffMinutes:       s.autoOffMinutes,
+		SWRProtectLimit:      s.swrProtectLimit,
 		TxAttenTenths:        s.txAttenTenths,
 		AmpTxTimeout:         s.ampTxTimeout,
 		AmpMaxPowerW:         s.ampMaxPowerW,
