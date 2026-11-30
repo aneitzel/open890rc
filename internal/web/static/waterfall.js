@@ -1027,16 +1027,18 @@
     // same face as the desktop clock
     overlayCtx.font = `500 ${cssPx}px "Helvetica Neue", Arial, system-ui, sans-serif`;
     overlayCtx.textBaseline = "top";
-    // dark rounded plate behind each label (55 % black) for readability
-    const plate = (text, x, align) => {
+    // dark rounded plate behind each label (55 % black) for readability. y
+    // defaults to the top row (padY) — the second row (Grid, below hiMHz)
+    // passes its own, otherwise it would draw on top of hiMHz's plate.
+    const plate = (text, x, align, y = padY) => {
       const tw = overlayCtx.measureText(text).width;
       const px = cssPx * 0.35, py = cssPx * 0.15;
       const left = (align === "left" ? x : x - tw) - px;
       const w = tw + px * 2, h = cssPx + py * 2;
       overlayCtx.fillStyle = "rgba(0, 0, 0, 0.55)";
       overlayCtx.beginPath();
-      if (overlayCtx.roundRect) overlayCtx.roundRect(left, padY - py, w, h, h / 2.5);
-      else overlayCtx.rect(left, padY - py, w, h);
+      if (overlayCtx.roundRect) overlayCtx.roundRect(left, y - py, w, h, h / 2.5);
+      else overlayCtx.rect(left, y - py, w, h);
       overlayCtx.fill();
       overlayCtx.fillStyle = "#2b9fcc";
     };
@@ -1046,6 +1048,19 @@
     plate(hiMHz, displayWidthPx - padX, "right");
     overlayCtx.textAlign = "right";
     overlayCtx.fillText(hiMHz, displayWidthPx - padX, padY);
+    // "Grid 10.0k" (Nutzer-Wunsch, 2026-11-30, ported from open705's scope
+    // title bar, moved here from the toolbar above the spectrum on a follow-
+    // up request: "ganz rechts vom Spektrum Fenster") — the distance between
+    // the spectrum's own vertical grid lines (the span split into ten), right
+    // under the top-right corner frequency, same plate/font/colour.
+    if (spanHz) {
+      const stepHz = spanHz / 10;
+      const gridText = "Grid " + (stepHz >= 1000 ? Number((stepHz / 1000).toFixed(2)) + "k" : Math.round(stepHz));
+      const gridY = padY + cssPx * 1.5;
+      plate(gridText, displayWidthPx - padX, "right", gridY);
+      overlayCtx.textAlign = "right";
+      overlayCtx.fillText(gridText, displayWidthPx - padX, gridY);
+    }
     overlayCtx.restore();
   }
 
@@ -1054,24 +1069,13 @@
   // 5: 0.5), the left half negative, the right half positive. Values only. Shown with the
   // spectrum; rebuilt when the span changes.
   const scaleEl = document.getElementById("wf-scale");
-  // "Grid 10.0k" in the toolbar above the spectrum (Nutzer-Wunsch,
-  // 2026-11-30, ported from open705's own scope title bar) — same distance
-  // the scale strip below already shows per division, just as compact text
-  // instead of an axis. Same show/hide and rebuild-only-on-span-change gate
-  // as that scale strip, since both describe the same span.
-  const gridInfoEl = document.getElementById("scope-grid-info");
   let scaleSpanBuilt = 0;
   function syncScale() {
     const show = scopeEnabled && !!spanHz;
     scaleEl.style.visibility = show ? "visible" : "hidden"; // hidden, not removed: no layout jump
-    if (gridInfoEl) gridInfoEl.style.visibility = show ? "visible" : "hidden";
     if (!show || spanHz === scaleSpanBuilt) return;
     scaleSpanBuilt = spanHz;
     const stepKHz = spanHz / 10 / 1000;
-    if (gridInfoEl) {
-      const stepHz = spanHz / 10;
-      gridInfoEl.textContent = "Grid " + (stepHz >= 1000 ? Number((stepHz / 1000).toFixed(2)) + "k" : Math.round(stepHz));
-    }
     scaleEl.replaceChildren();
     for (let k = -5; k <= 5; k++) {
       const v = k * stepKHz;
