@@ -111,11 +111,15 @@ func Listen(port int, onPCM func(pcm []byte)) (*Receiver, error) {
 // they arrive HERE means the stream stalls on the way TS-890 -> server (radio,
 // cable/switch, this machine's network stack); no gaps here but trouble in the
 // browser points at server -> browser or the browser itself. Reported at most
-// once per window, and only when something happened.
+// once per window, and only when real packet loss/reordering actually
+// happened (Nutzer-Wunsch, 2026-12-01: "nur bei echtem Verlust loggen, Rest
+// weglassen" — gaps alone, over three weeks of production logs, never once
+// corresponded to an actual loss, see sinceWindowStart's own history; still
+// tracked and included in the message when a real-loss window IS logged, for
+// context, just no longer a logging trigger on their own).
 const (
-	gapWarn    = 60 * time.Millisecond
-	gapWindow  = 10 * time.Second
-	gapMinLogs = 1
+	gapWarn   = 60 * time.Millisecond
+	gapWindow = 10 * time.Second
 )
 
 func (r *Receiver) readLoop(onPCM func(pcm []byte)) {
@@ -156,7 +160,7 @@ func (r *Receiver) readLoop(onPCM func(pcm []byte)) {
 		if now.Sub(windowStart) >= gapWindow {
 			lost := sinceWindowStart(r.lost.Load(), lostAtWindow)
 			reordered := sinceWindowStart(r.reordered.Load(), reorderedAtWindow)
-			if gaps >= gapMinLogs || lost > 0 || reordered > 0 {
+			if lost > 0 || reordered > 0 {
 				log.Printf("audio: RX stream from the radio, last %d s: %d gaps over %d ms between packets (longest %d ms), %d packets lost, %d packets out of order/duplicate",
 					int(now.Sub(windowStart).Seconds()), gaps, gapWarn.Milliseconds(), maxGap.Milliseconds(), lost, reordered)
 			}
