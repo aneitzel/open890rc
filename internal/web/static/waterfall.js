@@ -804,7 +804,7 @@
   // labels from sitting where the wrap's overflow:hidden rounded corner
   // would clip them, while still letting them sit as close to the top
   // edge as that allows (the operator wants them moved up).
-  const WRAP_CORNER_RADIUS_CSS_PX = 14;
+  const WRAP_CORNER_RADIUS_CSS_PX = 6; // matches .waterfall-wrap's own border-radius
 
   // Moves the visual VFO position (vfoHz/imageCenterHz + the picture shift)
   // — factored out of window.hamrcSetWaterfallVFO below so the drag handler
@@ -1017,8 +1017,11 @@
     // Keep clear of the wrap's rounded corner (clips x<radius AND y<radius):
     // push the label out horizontally past the radius, so it can sit right at the
     // top edge.
-    const padX = WRAP_CORNER_RADIUS_CSS_PX + cssPx * 0.15;
-    const padY = cssPx * 0.1;
+    // Nutzer-Wunsch, 2026-12-01: "etwas mehr nach zu den Rändern hin und
+    // unten rücken" — closer to the left/right edges (smaller horizontal
+    // pad beyond the corner radius) and a bit further down from the top.
+    const padX = WRAP_CORNER_RADIUS_CSS_PX + cssPx * 0.08;
+    const padY = cssPx * 0.4;
     const loMHz = ((vfoHz - spanHz / 2) / 1e6).toFixed(3);
     const hiMHz = ((vfoHz + spanHz / 2) / 1e6).toFixed(3);
     overlayCtx.save();
