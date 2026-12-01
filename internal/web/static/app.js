@@ -131,6 +131,26 @@ function loadMicGainRaw() {
 }
 let browserMicGainRaw = loadMicGainRaw();
 
+// TX Message recording's own Mic Gain (Nutzer-Wunsch, 2026-12-01: "den
+// eingestellten wert ... merken und diesen wert nur in diesem menü
+// verwenden" — the recording audio chain behaves differently enough from a
+// normal live TX that the usual browserMicGainRaw didn't give the right
+// result there, so this is its own remembered value, applied only while a
+// TX Message recording is actually running, and NOT synced with the main
+// Mic Gain slider at all). One flat value, not per-microphone like the
+// normal one above — simpler scope, this menu doesn't switch devices.
+const TXMSG_MIC_GAIN_STORAGE_KEY = "open890rc.txMsgMicGain";
+function loadTxMsgMicGainRaw() {
+  try {
+    const v = Number(localStorage.getItem(TXMSG_MIC_GAIN_STORAGE_KEY));
+    if (v >= 1) return Math.min(Math.round(v), MIC_GAIN_MAX);
+  } catch (e) {
+    // localStorage unavailable — use the default.
+  }
+  return MIC_GAIN_DEFAULT;
+}
+let txMsgMicGainRaw = loadTxMsgMicGainRaw();
+
 // Live total-traffic readout (#audio-bitrate, despite the name — kept as-is
 // rather than renamed across HTML/CSS/JS for a label-only change): sums
 // incoming bytes from ALL THREE WebSocket connections this app uses (this
@@ -2071,7 +2091,6 @@ const micGainSlider = makeSlider(
     browserMicGainRaw = value;
     // audio.js remembers it for the selected microphone
     window.hamrcSetMicGain(value / 10);
-    txMsgMicGainSlider.applyValue(value);
   },
   MIC_GAIN_MAX,
   "mic-gain-value",
@@ -2083,30 +2102,40 @@ const micGainSlider = makeSlider(
 // the same localStorage key for its own starting gain.
 micGainSlider.applyValue(browserMicGainRaw);
 
-// Same Mic Gain, a second slider shown in the TX Message overlay's REC row
-// (Nutzer-Wunsch, 2026-12-01: "beim aufnehmen einer TX message den MIC gain
-// regler ... auch hier ... anzeigen") — a separate <input>, not the same DOM
-// node relocated, since the VOIP/MIC settings overlay and the TX Message
-// overlay can both be reached independently; kept in sync with micGainSlider
-// in both directions below.
+// TX Message recording's own Mic Gain slider in the REC row (Nutzer-Wunsch,
+// 2026-12-01) — deliberately its OWN value (txMsgMicGainRaw, own
+// localStorage key), not synced with micGainSlider above at all: a
+// follow-up Nutzer-Wunsch the same day found the recording audio chain
+// behaves differently enough from a normal live TX that sharing one gain
+// value between them didn't give the right result for both. Only takes
+// effect while a recording is actually running (see the REC button handler
+// below, which switches window.hamrcSetMicGain to this value for the
+// recording and back to browserMicGainRaw's when it stops) — otherwise live
+// TX would start using the recording's gain the moment this slider is
+// touched, even outside a recording.
 const txMsgMicGainSlider = makeSlider(
   "txmsg-mic-gain-slider",
   (value) => {
-    browserMicGainRaw = value;
-    window.hamrcSetMicGain(value / 10);
-    micGainSlider.applyValue(value);
+    txMsgMicGainRaw = value;
+    try {
+      localStorage.setItem(TXMSG_MIC_GAIN_STORAGE_KEY, String(value));
+    } catch (e) {
+      // localStorage unavailable — the value still applies this session
+    }
+    if (txMsgRecMic) window.hamrcSetMicGain(value / 10); // live update while actually recording
   },
   MIC_GAIN_MAX,
   "txmsg-mic-gain-value",
   (v) => `${(v / 10).toFixed(1)}x`,
   "txmsg-mic-gain-fill"
 );
-txMsgMicGainSlider.applyValue(browserMicGainRaw);
-// Switching the microphone loads that microphone's remembered gain.
+txMsgMicGainSlider.applyValue(txMsgMicGainRaw);
+// Switching the microphone loads that microphone's remembered (normal) gain
+// — the TX Message recording gain is independent of the selected
+// microphone, so it is NOT touched here.
 window.hamrcOnMicGainChanged = (raw) => {
   browserMicGainRaw = raw;
   micGainSlider.applyValue(raw);
-  txMsgMicGainSlider.applyValue(raw);
 };
 
 // A click-to-open dropdown (used for both mode and band): shows `items` as a
@@ -3381,6 +3410,11 @@ txMsgRecButton.addEventListener("click", async () => {
     send({ type: "prepareVoiceMsgRecording", channel: txMsgSelectedChannel, value: source });
     // recording uses the same MIC PCM Scaling Faktor (TXG) as a normal
     // transmission (Nutzer-Wunsch 2026-11-29) - no separate level anymore.
+    // Mic Gain is its own value though (Nutzer-Wunsch 2026-12-01, see
+    // txMsgMicGainRaw's own comment above) - switch to it BEFORE the mic
+    // actually starts so the recording begins with the right gain from the
+    // first sample, not the live-TX one.
+    window.hamrcSetMicGain(txMsgMicGainRaw / 10);
     txMsgRecMic = true;
     try {
       await syncMicNow();
@@ -3392,6 +3426,8 @@ txMsgRecButton.addEventListener("click", async () => {
   } else {
     txMsgRecMic = false;
     syncMicNow();
+    // Back to the normal live-TX gain now that the recording has stopped.
+    window.hamrcSetMicGain(browserMicGainRaw / 10);
   }
   send({ type: "setVoiceMsgRecording", channel: txMsgSelectedChannel, enabled: recording, value: source });
 });
