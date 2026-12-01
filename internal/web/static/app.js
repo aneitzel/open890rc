@@ -1378,6 +1378,7 @@ const preCycle = makeCycleButton(
   const txEqGroup = document.getElementById("txeq-button")?.closest(".btn-group");
   const rxEqGroup = document.getElementById("rxeq-button")?.closest(".btn-group");
   const nchGroup = document.getElementById("nch-button")?.closest(".btn-group");
+  const ft8Group = document.getElementById("ft8-button")?.closest(".btn-group");
   const bcGroup = document.getElementById("bc-button")?.closest(".btn-group");
   const procGroup = document.getElementById("proc-button")?.closest(".btn-group");
   const procRow = document.querySelector(".mic-proc-row");
@@ -1386,7 +1387,7 @@ const preCycle = makeCycleButton(
   const extrasRow = document.getElementById("extras-row");
   const ctrlRow2 = document.querySelector(".ctrl-row-2");
   const nbButtons = document.getElementById("nb-buttons");
-  if (!txMsgGroup || !txMonGroup || !txEqGroup || !rxEqGroup || !nchGroup || !bcGroup || !procGroup || !procRow || !extrasRow || !ctrlRow2 || !nbButtons) return;
+  if (!txMsgGroup || !txMonGroup || !txEqGroup || !rxEqGroup || !nchGroup || !ft8Group || !bcGroup || !procGroup || !procRow || !extrasRow || !ctrlRow2 || !nbButtons) return;
   const desktopQuery = window.matchMedia("(min-width: 800px)");
   function apply() {
     if (desktopQuery.matches) {
@@ -1405,6 +1406,7 @@ const preCycle = makeCycleButton(
     }
   }
   bcGroup.after(nchGroup); // NOTCH sits right of BC (desktop only, hidden on a phone)
+  nchGroup.after(ft8Group); // FT8 sits right of NOTCH (Nutzer-Wunsch, 2026-12-01; desktop only, same row)
   apply();
   desktopQuery.addEventListener("change", apply);
 })();
