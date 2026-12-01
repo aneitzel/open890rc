@@ -804,6 +804,8 @@ func main() {
 	txMonReplies := make(chan string, 4)
 	// "BS3<n>" replies (band scope mode), see applyBandScopeCenter.
 	bs3Replies := make(chan string, 4)
+	// "BSA<n>" replies (band scope averaging), see applyBandScopeAveraging.
+	bsaReplies := make(chan string, 4)
 	// Mode-change hook for the TX/RX equalizers (set further down, after the
 	// equalizer state exists).
 	var onModeChanged func()
@@ -963,6 +965,12 @@ func main() {
 		if len(msg) == 4 && strings.HasPrefix(msg, "BS3") {
 			select {
 			case bs3Replies <- msg:
+			default:
+			}
+		}
+		if len(msg) == 4 && strings.HasPrefix(msg, "BSA") {
+			select {
+			case bsaReplies <- msg:
 			default:
 			}
 		}
@@ -1215,6 +1223,63 @@ func main() {
 		}
 		log.Printf("radio: restoring band scope mode BS3%s", orig)
 		conn.Send("BS3" + orig)
+	}
+
+	// Band scope averaging ("BSA"): queried and remembered the moment a
+	// browser client is around (same trigger as applyBandScopeCenter above,
+	// which is effectively "we're about to request/show spectrum data" since
+	// DD01 already runs unconditionally from initialQueries regardless of
+	// clients), forced OFF for as long as anyone's watching, and put back
+	// once the last client leaves (Nutzer-Wunsch, 2026-12-01). Same
+	// remember/apply/restore shape as applyBandScopeCenter/
+	// restoreBandScopeMode just above. Default if unreadable: "0" (off) —
+	// harmless even if wrong.
+	var bsaMu sync.Mutex
+	bsaOrig := "0"
+	bsaApplied := false
+	applyBandScopeAveraging := func(conn *radio.Conn) {
+		for len(bsaReplies) > 0 {
+			<-bsaReplies
+		}
+		if err := conn.Send(cat.EncodeBandScopeAvgQuery()); err != nil {
+			return
+		}
+		var found string
+		select {
+		case m := <-bsaReplies:
+			found = m[3:]
+		case <-time.After(2 * time.Second):
+			log.Println("radio: band scope averaging (BSA) not answered, assuming off as the original")
+		}
+		bsaMu.Lock()
+		// After a reconnect without a restore in between, the radio still
+		// holds OUR setting: keep the original found earlier.
+		if found != "" && !bsaApplied {
+			bsaOrig = found
+		}
+		bsaApplied = true
+		orig := bsaOrig
+		bsaMu.Unlock()
+		log.Printf("radio: band scope averaging: off (original BSA%s)", orig)
+		if cmd, err := cat.EncodeBandScopeAvg(0); err == nil {
+			if err := conn.Send(cmd); err != nil {
+				log.Printf("main: setting band scope averaging off failed: %v", err)
+			}
+		}
+	}
+	restoreBandScopeAveraging := func(conn *radio.Conn) {
+		if conn == nil {
+			return
+		}
+		bsaMu.Lock()
+		applied, orig := bsaApplied, bsaOrig
+		bsaApplied = false
+		bsaMu.Unlock()
+		if !applied {
+			return
+		}
+		log.Printf("radio: restoring band scope averaging BSA%s", orig)
+		conn.Send("BSA" + orig)
 	}
 
 	// Speech processor (PROC): the PROC on/off state, input/output levels, and
@@ -2082,6 +2147,7 @@ func main() {
 		restoreProcSettings(conn)
 		restoreTXSource(conn)
 		restoreBandScopeMode(conn)
+		restoreBandScopeAveraging(conn)
 	}
 
 	// The radio has no readback for the scope rate, so remember the last one
@@ -2217,6 +2283,7 @@ func main() {
 			go applyProcSettings(conn)
 			go forceTXMonOff(conn)
 			go applyBandScopeCenter(conn)
+			go applyBandScopeAveraging(conn)
 		}
 		scopeRateMu.Lock()
 		rate := scopeRate
@@ -3743,7 +3810,7 @@ func main() {
 			if conn == nil {
 				return
 			}
-			log.Println("radio: first browser client connected, applying remote-operation PROC/MIC input/TX-EQ/RX-EQ/TX monitor/band scope mode")
+			log.Println("radio: first browser client connected, applying remote-operation PROC/MIC input/TX-EQ/RX-EQ/TX monitor/band scope mode/averaging")
 			// A fresh VoIP stream for the new listener (off/on cycle, so it
 			// also starts clean if it was still running, e.g. a page reload).
 			go func() {
@@ -3757,6 +3824,7 @@ func main() {
 			go applyProcSettings(conn)
 			go forceTXMonOff(conn)
 			go applyBandScopeCenter(conn)
+			go applyBandScopeAveraging(conn)
 			onModeChanged()
 		},
 		// Voice message memory ("TX Messages", desktop only — see the

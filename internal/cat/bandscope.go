@@ -96,6 +96,34 @@ func ParseBandScopeMode(msg string) (int, error) {
 	return mode, nil
 }
 
+// EncodeBandScopeAvgQuery builds the "BSA" read command for the band scope's
+// averaging setting.
+func EncodeBandScopeAvgQuery() string { return "BSA" }
+
+// EncodeBandScopeAvg builds the "BSA<digit>" set command (0=off, 1-3=levels,
+// per open890's lib/open890_web/components/buttons.ex band_scope_avg_button
+// cycle BSA1->BSA2->BSA3->BSA0 -- no official documentation, same
+// undocumented-command territory as the rest of this file).
+func EncodeBandScopeAvg(level int) (string, error) {
+	if level < 0 || level > 3 {
+		return "", fmt.Errorf("band scope averaging level out of range: %d", level)
+	}
+	return fmt.Sprintf("BSA%d", level), nil
+}
+
+// ParseBandScopeAvg parses a "BSA<digit>" message into the averaging level
+// (0=off, 1-3=levels).
+func ParseBandScopeAvg(msg string) (int, error) {
+	if len(msg) != 4 || msg[:3] != "BSA" {
+		return 0, fmt.Errorf("not a BSA message: %q", msg)
+	}
+	level := int(msg[3] - '0')
+	if level < 0 || level > 3 {
+		return 0, fmt.Errorf("BSA level out of range: %q", msg)
+	}
+	return level, nil
+}
+
 // ParseBandScopeLine decodes a "##DD2<hex>" message into raw signal-level
 // bytes. ok is false if msg isn't a band scope data message at all (the
 // caller should fall back to normal state-message handling in that case),

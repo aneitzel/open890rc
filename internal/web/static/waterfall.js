@@ -856,21 +856,45 @@
   // the (re-centering) scope moves along naturally. A press without movement
   // stays a normal click-to-tune (click handler elsewhere).
   const DRAG_THRESHOLD_CSS_PX = 4;
-  let drag = null; // {startX, startHz, moved} while a press is active
-  let suppressClick = false;
+  // Touch strip at the very bottom of the screen that never starts a drag
+  // (ported from open705, Nutzer-Wunsch 2026-12-01: "open705 hat einen
+  // Schutz gegen das Verstellen beim Hochwischen [iOS Home/Task-Switcher-
+  // Geste]") — a finger that goes down there is very likely the start of
+  // that system gesture, not an attempt to tune.
+  const BOTTOM_SAFE_PX = 28;
+  let drag = null; // {startX, startY, startHz, moved} while a press is active
+  // Time-based (not a plain boolean) because iOS dispatches the "click"
+  // that follows a cancelled/swiped-away touch late — sometimes well after
+  // the pointerup/pointercancel that ended it (same open705 comment).
+  let suppressClickUntil = 0;
 
   overlay.addEventListener("pointerdown", (event) => {
     if (!scopeEnabled || !vfoHz || !spanHz) return;
-    drag = { startX: event.clientX, startHz: vfoHz, moved: false };
+    if (event.pointerType === "touch" && event.clientY > window.innerHeight - BOTTOM_SAFE_PX) {
+      suppressClickUntil = performance.now() + 600;
+      return;
+    }
+    drag = { startX: event.clientX, startY: event.clientY, startHz: vfoHz, moved: false };
     overlay.setPointerCapture(event.pointerId);
   });
   overlay.addEventListener("pointermove", (event) => {
     if (!drag) return;
     const rect = overlay.getBoundingClientRect();
     const dx = event.clientX - drag.startX;
-    if (!drag.moved && Math.abs(dx) < DRAG_THRESHOLD_CSS_PX) return;
+    if (!drag.moved) {
+      // A mostly-vertical movement is a swipe/scroll (system gesture), not
+      // tuning — let go instead of starting a drag off it (ported from
+      // open705, same reasoning as the bottom strip above).
+      const dy = event.clientY - drag.startY;
+      if (Math.abs(dy) >= DRAG_THRESHOLD_CSS_PX && Math.abs(dy) > Math.abs(dx)) {
+        drag = null;
+        suppressClickUntil = performance.now() + 600;
+        return;
+      }
+      if (Math.abs(dx) < DRAG_THRESHOLD_CSS_PX) return;
+    }
     drag.moved = true;
-    suppressClick = true;
+    suppressClickUntil = Infinity;
     const rawHz = drag.startHz - (dx / rect.width) * spanHz;
     // Visual: follows the pointer continuously, every pixel.
     applyVfoPosition(rawHz, false);
@@ -881,9 +905,10 @@
   });
   function endDrag() {
     if (!drag) return;
+    const moved = drag.moved;
     drag = null;
     // The click event that follows pointerup must not tune a second time.
-    setTimeout(() => (suppressClick = false), 0);
+    suppressClickUntil = moved ? performance.now() + 600 : 0;
   }
   overlay.addEventListener("pointerup", endDrag);
   overlay.addEventListener("pointercancel", endDrag);
@@ -1130,7 +1155,7 @@
     // has to check scopeEnabled explicitly, or a click would tune the VFO
     // off a stale/blank display (Nutzer-Wunsch, 2026-09-28).
     if (!scopeEnabled) return;
-    if (suppressClick) return;
+    if (performance.now() < suppressClickUntil) return;
     if (!vfoHz || !spanHz || !window.hamrcTuneToFreq) return;
     const rect = overlay.getBoundingClientRect();
     const fraction = (event.clientX - rect.left) / rect.width;

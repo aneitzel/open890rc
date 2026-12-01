@@ -19,6 +19,34 @@ func TestBandScopeMode(t *testing.T) {
 	}
 }
 
+func TestBandScopeAvg(t *testing.T) {
+	if EncodeBandScopeAvgQuery() != "BSA" {
+		t.Fatal("query")
+	}
+	for level, want := range map[int]string{0: "BSA0", 1: "BSA1", 2: "BSA2", 3: "BSA3"} {
+		got, err := EncodeBandScopeAvg(level)
+		if err != nil || got != want {
+			t.Fatalf("encode %d: %v %v", level, got, err)
+		}
+	}
+	for _, bad := range []int{-1, 4} {
+		if _, err := EncodeBandScopeAvg(bad); err == nil {
+			t.Fatalf("level %d should not encode", bad)
+		}
+	}
+	for msg, want := range map[string]int{"BSA0": 0, "BSA1": 1, "BSA2": 2, "BSA3": 3} {
+		got, err := ParseBandScopeAvg(msg)
+		if err != nil || got != want {
+			t.Fatalf("%s: %v %v", msg, got, err)
+		}
+	}
+	for _, bad := range []string{"BSA", "BSA4", "BS30", "##BSA0"} {
+		if _, err := ParseBandScopeAvg(bad); err == nil {
+			t.Fatalf("%q should not parse", bad)
+		}
+	}
+}
+
 func TestAudioScope(t *testing.T) {
 	if EncodeAudioScope(true) != "DD11" || EncodeAudioScope(false) != "DD10" {
 		t.Error("audio scope commands")
