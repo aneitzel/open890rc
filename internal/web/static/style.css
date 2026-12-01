@@ -4182,6 +4182,20 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   color: var(--text-dim);
   flex: none;
 }
+/* Mic Gain slider in the REC row's right part (Nutzer-Wunsch, 2026-12-01) --
+   margin-left: auto pushes this pair to the end of the (already flex)
+   .txmsg-source-row, the slider itself flexes to fill what's left. */
+.txmsg-mic-gain-label {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.txmsg-mic-gain-slider {
+  flex: 1 1 5rem;
+  max-width: 7rem;
+}
 .txmsg-channels {
   display: flex;
   flex-direction: column;

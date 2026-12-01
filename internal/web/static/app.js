@@ -2071,6 +2071,7 @@ const micGainSlider = makeSlider(
     browserMicGainRaw = value;
     // audio.js remembers it for the selected microphone
     window.hamrcSetMicGain(value / 10);
+    txMsgMicGainSlider.applyValue(value);
   },
   MIC_GAIN_MAX,
   "mic-gain-value",
@@ -2081,10 +2082,31 @@ const micGainSlider = makeSlider(
 // (audio.js loads after this script, so it wouldn't exist yet); audio.js reads
 // the same localStorage key for its own starting gain.
 micGainSlider.applyValue(browserMicGainRaw);
+
+// Same Mic Gain, a second slider shown in the TX Message overlay's REC row
+// (Nutzer-Wunsch, 2026-12-01: "beim aufnehmen einer TX message den MIC gain
+// regler ... auch hier ... anzeigen") — a separate <input>, not the same DOM
+// node relocated, since the VOIP/MIC settings overlay and the TX Message
+// overlay can both be reached independently; kept in sync with micGainSlider
+// in both directions below.
+const txMsgMicGainSlider = makeSlider(
+  "txmsg-mic-gain-slider",
+  (value) => {
+    browserMicGainRaw = value;
+    window.hamrcSetMicGain(value / 10);
+    micGainSlider.applyValue(value);
+  },
+  MIC_GAIN_MAX,
+  "txmsg-mic-gain-value",
+  (v) => `${(v / 10).toFixed(1)}x`,
+  "txmsg-mic-gain-fill"
+);
+txMsgMicGainSlider.applyValue(browserMicGainRaw);
 // Switching the microphone loads that microphone's remembered gain.
 window.hamrcOnMicGainChanged = (raw) => {
   browserMicGainRaw = raw;
   micGainSlider.applyValue(raw);
+  txMsgMicGainSlider.applyValue(raw);
 };
 
 // A click-to-open dropdown (used for both mode and band): shows `items` as a

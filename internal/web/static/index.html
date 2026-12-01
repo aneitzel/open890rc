@@ -1171,6 +1171,18 @@
     <div class="txmsg-source-row">
       <button type="button" id="txmsg-rec-button" class="txmsg-rec" title="Aufnahme starten/stoppen">REC</button>
       <span class="txmsg-remaining" id="txmsg-remaining" title="Verbleibende Aufnahmezeit, alle Kanäle zusammen"></span>
+      <!-- Derselbe Mic-Gain-Regler wie im VoIP/MIC-Einstellungen-Fenster
+           (#mic-gain-slider), hier zusätzlich direkt in der REC-Zeile
+           (Nutzer-Wunsch, 2026-12-01) — eigenes Element, über
+           window.hamrcSetMicGain/hamrcOnMicGainChanged mit dem Original
+           synchron gehalten (app.js), nicht dasselbe DOM-Element verschoben,
+           da beide Overlays unabhängig voneinander offen sein können. -->
+      <span class="txmsg-mic-gain-label" data-i18n-title title="Mikrofon Empfindlichkeit (gleicher Regler wie in den VoIP/MIC Einstellungen)">MIC <span class="ctrl-max" id="txmsg-mic-gain-value"></span></span>
+      <div class="level-slider txmsg-mic-gain-slider">
+        <div class="level-slider-track"></div>
+        <div class="level-slider-fill" id="txmsg-mic-gain-fill"></div>
+        <input type="range" id="txmsg-mic-gain-slider" min="1" max="25" step="1" value="15">
+      </div>
     </div>
     <!-- Only "Wiederholen" stays per row (each channel repeats
          independently) — PLAY/SEND/STOP/DELETE below act on whichever
