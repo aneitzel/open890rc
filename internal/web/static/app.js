@@ -6414,6 +6414,7 @@ function applyState(state) {
   powerButton.classList.toggle("power-off", radioOff);
   powerButton.classList.toggle("power-on", !radioOff);
   if (window.hamrcSetWaterfallRadioOff) window.hamrcSetWaterfallRadioOff(radioOff);
+  if (window.hamrcSetAudioRadioOff) window.hamrcSetAudioRadioOff(radioOff);
   // The radio actually going off/disconnected (TS890 ausschalten, Trennen)
   // is what clears the waterfall and shows "Spektrum aus" — finishShutdownFade
   // is a no-op unless a shutdown fade is actually in progress, see its own

@@ -1020,6 +1020,32 @@
     if (activeMode) stop();
   };
 
+  // Whether the TS-890 itself is actually connected/on right now — set by
+  // app.js (window.hamrcSetAudioRadioOff) right alongside its own
+  // hamrcSetWaterfallRadioOff call, same radioOff computation. Starts true:
+  // the page has no connection yet at load. Used below to make sure the
+  // Bluetooth/CarPlay hands-free audio path (micKeepWarm, autoCarPlay) is
+  // only ever active while the radio is actually running (Nutzer-Wunsch,
+  // 2026-12-01: "wenn open890rc power off ist scheint trotzdem der
+  // bluetooth CarPlay audio path ... aktiv zu sein ... Das soll nicht sein
+  // ... soll nur aktiv sein wenn auch der TS890 läuft").
+  let radioIsOff = true;
+  window.hamrcSetAudioRadioOff = function (off) {
+    const was = radioIsOff;
+    radioIsOff = !!off;
+    if (radioIsOff && !was) {
+      // The radio just went away: release ANY open mic, including a warm
+      // one kept open for Bluetooth/CarPlay — forceRelease=true overrides
+      // micKeepWarm on purpose, since there's nothing left to transmit to.
+      stopMicStreaming(true);
+    } else if (!radioIsOff && was) {
+      // The radio just came back: if a CarPlay device is already connected
+      // (it never got auto-switched-to while off, see autoCarPlay's own
+      // guard below), do that now.
+      autoCarPlay();
+    }
+  };
+
   // Mic audio for TX. Captured once permission is granted and kept running
   // afterward — re-acquiring the stream (and re-prompting, on some browsers)
   // on every PTT press would add latency right when it matters most. Only
@@ -1422,6 +1448,12 @@
   const CARPLAY_PREV_KEY = "open890rc.carplayPrev";
   let carPlayPresent = false;
   async function autoCarPlay() {
+    // Only while the TS-890 is actually connected/on (Nutzer-Wunsch,
+    // 2026-12-01, see radioIsOff's own comment above) — nothing to transmit
+    // to otherwise, so there's no reason to switch to CarPlay/enable
+    // keep-warm. A still-present CarPlay device is picked up the moment the
+    // radio comes back (hamrcSetAudioRadioOff calls this again then).
+    if (radioIsOff) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
     let all;
     try {
@@ -2043,10 +2075,10 @@
   // Opens the mic chain ahead of time (keep-warm option). Silent on failure:
   // a permission prompt nobody asked for must not turn into an alert.
   function warmMic() {
-    if (!micKeepWarm) return;
+    if (!micKeepWarm || radioIsOff) return;
     micChain = micChain
       .then(async () => {
-        if (!micKeepWarm || micActive || micWanted) return;
+        if (!micKeepWarm || radioIsOff || micActive || micWanted) return;
         try {
           await ensureMicCapture();
         } catch (e) {
