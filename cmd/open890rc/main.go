@@ -550,9 +550,11 @@ func main() {
 	// can't be per-browser like the client-side Mic Gain slider). Tenths of
 	// a percent of full scale (originally 90 = 9.0%, the ballpark measured
 	// from that capture; raised to 300 = 30.0%, then settled at 150 = 15.0%
-	// on Nutzer-Wunsch, 2026-11-30). Voice message recording
-	// (SetVoiceMsgRecording below) uses this same value too, instead of its
-	// own separate hardcoded level.
+	// on Nutzer-Wunsch, 2026-11-30). Voice message recording used this same
+	// value too at first, but got its own fixed 9.0% override while actually
+	// recording on Nutzer-Wunsch 2026-12-01 (see voiceMsgRecAttenuation
+	// below) — this remains the value every other TX (live and recording
+	// once it stops) uses.
 	var txAttenTenths atomic.Int64
 	txAttenTenths.Store(150)
 	if data, ok := cfgStore.Read("txaudio"); ok {
@@ -567,6 +569,21 @@ func main() {
 	applyTxAttenDefault := func() {
 		if sender := txm.current(); sender != nil {
 			sender.SetAttenuation(float64(txAttenTenths.Load()) / 1000)
+		}
+	}
+	// TX Message recording gets its OWN fixed attenuation (Nutzer-Wunsch,
+	// 2026-12-01: "bei aufnahmen von TX messages den PCM scaling factor auf
+	// 9 stellen. beim verlassen des menüs wieder auf den gesetzten wert im
+	// server setup [zurücksetzen]") — overrides the configured
+	// txAttenTenths on the shared TXSender for as long as a recording is
+	// running, WITHOUT touching/persisting the configured value itself;
+	// applyTxAttenDefault (above) puts the configured value back, called
+	// both when a recording stops and (as a safety net, in case the overlay
+	// is closed mid-recording) when the TX Message overlay itself closes.
+	const voiceMsgRecAttenuation = 0.09
+	applyVoiceMsgRecAttenuation := func() {
+		if sender := txm.current(); sender != nil {
+			sender.SetAttenuation(voiceMsgRecAttenuation)
 		}
 	}
 	setTxAttenDefault := func(tenths int) error {
@@ -3842,6 +3859,7 @@ func main() {
 			beepWanted.Store(open)
 			if !open {
 				restoreBeep(conn)
+				applyTxAttenDefault() // safety net: in case the overlay closed mid-recording
 				return nil
 			}
 			go muteBeep(conn) // reads the old volume first, which can take a moment
@@ -3953,12 +3971,15 @@ func main() {
 				if err != nil {
 					return err
 				}
-				return conn.Send(stopCmd)
+				err = conn.Send(stopCmd)
+				applyTxAttenDefault() // back to the configured MIC PCM Scaling Faktor
+				return err
 			}
 			startCmd, err := cat.EncodeVoiceMsgRecordStart(channel)
 			if err != nil {
 				return err
 			}
+			applyVoiceMsgRecAttenuation()
 			return conn.Send(startCmd)
 		},
 		SetAudioScope: func(on bool) error {
