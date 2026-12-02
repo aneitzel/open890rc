@@ -334,21 +334,23 @@ main {
 .audio-btn.power-off {
   background: #7a2820;
   color: #e8a49c;
-  animation: power-glimmer 2.4s ease-in-out infinite;
 }
 
-/* Gently pulsing and glowing a bit more (Nutzer-Wunsch 2026-10-11). */
+/* Gently pulsing and glowing a bit (Nutzer-Wunsch 2026-10-11) — moved from
+   the whole button onto just its power-symbol icon (Nutzer-Wunsch,
+   2026-12-02: "nicht der ganze power knopf blinken, sondern nur das power
+   ON symbol im Knopf schön pulsieren"): the button itself (background,
+   shape) now stays put, only the SVG icon's glow/brightness breathes. */
+.audio-btn.power-off svg {
+  animation: power-glimmer 2.4s ease-in-out infinite;
+}
 @keyframes power-glimmer {
   0%,
   100% {
-    box-shadow: 0 0 4px rgba(216, 58, 46, 0.45);
-    transform: scale(1);
-    filter: brightness(1);
+    filter: brightness(1) drop-shadow(0 0 3px #f04637);
   }
   50% {
-    box-shadow: 0 0 14px 2px rgba(240, 70, 55, 0.95);
-    transform: scale(1.07);
-    filter: brightness(1.25);
+    filter: brightness(1.4) drop-shadow(0 0 9px #f04637);
   }
 }
 
@@ -563,9 +565,15 @@ main {
 }
 
 /* "SPECTRUM SCOPE" (Nutzer-Wunsch, 2026-12-02, same look as open705's own
-   .dk-scope-name) — desktop only, shown below. */
+   .dk-scope-name) — desktop only, shown below. Centered between the span
+   dropdown before it and the Max Hold checkbox after it (Nutzer-Wunsch,
+   2026-12-02, follow-up: "mittig zwischen dropdown und Max Hold
+   selektor"): flex:1 lets it grow into the gap between those two flex
+   neighbours, text-align centers the text within that grown box. */
 .scope-title-text {
   display: none;
+  flex: 1;
+  text-align: center;
   color: #a9b0aa;
   font-size: 0.85rem;
   letter-spacing: 0.04em;
@@ -5270,9 +5278,6 @@ button.audio-btn.recording,
 button.audio-btn.recording {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 -2px 4px rgba(0, 0, 0, 0.55), inset 0 0 14px rgba(240, 70, 55, 0.2),
     0 2px 2px rgba(0, 0, 0, 0.6), 0 0 14px rgba(240, 70, 55, 0.3);
-}
-button.audio-btn.power-off svg {
-  filter: drop-shadow(0 0 3px #f04637);
 }
 main.controls-off #scope-toggle-button.active {
   color: #5b5e65;
