@@ -832,13 +832,26 @@ main {
     inset 0 -1px 2px rgba(0, 0, 0, 0.45),
     0 2px 3px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  /* Symmetric now (Nutzer-Report, 2026-12-02: "text ist nicht mittig auf
-     diesen buttons in beiden ansichten") — the previous 0.6rem/1.5rem
-     split reserved room for the dropdown arrow (::after) on the right
-     only, which visually shifted the label itself off-centre; matching
-     the padding on both sides centres the label properly, with the arrow
-     sitting in the same reserved space the left side now also has. */
+  /* Symmetric (Nutzer-Report, 2026-12-02: "text ist nicht mittig auf diesen
+     buttons in beiden ansichten") — the previous 0.6rem/1.5rem split
+     reserved room for the dropdown arrow (::after) on the right only,
+     which visually shifted the label itself off-centre horizontally;
+     matching the padding on both sides centres it, with the arrow sitting
+     in the same reserved space the left side now also has. That turned
+     out to not be what was actually reported, though (Nutzer-Korrektur,
+     same day: "mittig meinte ich höhentechnisch, die höhe war nicht in
+     der mitte") — line-height:1 removes the font's own default leading
+     (a likely source of vertical glyph-vs-box asymmetry that this box's
+     plain, already-symmetric top/bottom padding can't fix on its own).
+     white-space:nowrap stops a label with a hyphen (PSK-R) from wrapping
+     onto two lines at all (Nutzer-Report, same day, screenshot: "bei
+     PSK-R und anderen längeren modes ist es nun total verhauen" — a
+     hyphen is a normal CSS line-break opportunity, so a button that was
+     merely a little too narrow for "PSK-R" broke it into "PSK-"/"R"
+     instead of just rendering it wider). */
   padding: 0.3rem 1.5rem;
+  line-height: 1;
+  white-space: nowrap;
   border-radius: 4px;
   position: relative;
 }
