@@ -562,6 +562,16 @@ main {
   white-space: nowrap;
 }
 
+/* "SPECTRUM SCOPE" (Nutzer-Wunsch, 2026-12-02, same look as open705's own
+   .dk-scope-name) — desktop only, shown below. */
+.scope-title-text {
+  display: none;
+  color: #a9b0aa;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
 /* Max Hold: desktop only (2026-10-12 user request, "Desktop: Spectrum
    Fenster max hold Funktion"). */
 .max-hold-group {
@@ -2864,6 +2874,9 @@ main #tune-wheel-desktop[inert] {
   }
   .scope-grid-info {
     display: inline; /* "Grid Xk" (Nutzer-Wunsch 2026-11-30: "am Handy nicht darstellen, nur am Desktop") */
+  }
+  .scope-title-text {
+    display: inline; /* "SPECTRUM SCOPE" (Nutzer-Wunsch 2026-12-02), desktop only like Grid Xk above */
   }
   .max-hold-group {
     display: flex;
