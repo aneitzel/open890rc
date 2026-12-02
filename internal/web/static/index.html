@@ -478,7 +478,13 @@
     <canvas id="waterfall-canvas" class="waterfall-canvas" width="640" height="176"></canvas>
     <canvas id="waterfall-overlay" class="waterfall-overlay" width="640" height="246" data-i18n-title title="Signal anklicken oder rechts/links wischen"></canvas>
     <div id="analog-area" class="analog-area" hidden></div>
-    <div id="waterfall-off-hint" class="waterfall-off-hint" hidden></div>
+    <!-- Text added (Nutzer-Wunsch, 2026-12-02: "soll 'no scope data' unten
+         im wasserfall stehen") — this box was previously just an empty grey
+         area, see .waterfall-off-hint's own comment in style.css. Shown
+         whenever scopeEnabled is false, whether because the user turned
+         SPEC off or because the radio itself is off/disconnected (same
+         box, same text, either reason). -->
+    <div id="waterfall-off-hint" class="waterfall-off-hint" hidden>No scope data</div>
     <!-- Desktop only: chat between the browsers connected to this server (chat.go, initChat in app.js). Small pill
          bottom left in the waterfall, click opens the panel; both can be dragged around over the waterfall. -->
     <div id="chat" class="chat" hidden>

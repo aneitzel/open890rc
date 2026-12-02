@@ -680,14 +680,17 @@ main {
 }
 
 /* Shown instead of the canvases while the scope rate cycle button is set to
-   "Off" — the WS feed is closed at that point (see waterfall.js), this is
-   just the empty-state hint. */
+   "Off", or while the radio itself is off/disconnected — the WS feed is
+   closed at that point (see waterfall.js), this is just the empty-state
+   hint. Text sits at the BOTTOM of the area (Nutzer-Wunsch, 2026-12-02:
+   "soll 'no scope data' unten im wasserfall stehen"), not centered. */
 .waterfall-off-hint {
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
+  padding-bottom: 0.6rem;
   color: var(--text-dim);
   font-size: 0.8rem;
   pointer-events: none;
