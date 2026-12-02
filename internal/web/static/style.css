@@ -336,22 +336,21 @@ main {
   color: #e8a49c;
 }
 
-/* Gently pulsing and glowing a bit (Nutzer-Wunsch 2026-10-11) — moved from
-   the whole button onto just its power-symbol icon (Nutzer-Wunsch,
-   2026-12-02: "nicht der ganze power knopf blinken, sondern nur das power
-   ON symbol im Knopf schön pulsieren"): the button itself (background,
-   shape) now stays put, only the SVG icon's glow/brightness breathes. */
-.audio-btn.power-off svg {
-  animation: power-glimmer 2.4s ease-in-out infinite;
+/* Power-off icon: permanently red, no animation (Nutzer-Wunsch, 2026-12-02,
+   reverting the brief pulsing-icon phase from the same day: "Das rot im
+   power knopf ist nicht gut erkennbar, symbol striche etwas dicker machen
+   und dauerhaft rot ohne pulsieren") — stronger/more saturated red
+   (#ff2f22) than the old #f04637, thicker stroke (2.6, matching the
+   power-on icon's own override just below) instead of the shared
+   .gear-icon default of 2. Scoped to #power-button specifically (not the
+   wider button.audio-btn.power-off/.recording selector a few lines up),
+   so the REC button's own red is untouched. */
+#power-button.power-off svg {
+  filter: drop-shadow(0 0 4px #ff2f22) drop-shadow(0 0 8px #ff2f22);
 }
-@keyframes power-glimmer {
-  0%,
-  100% {
-    filter: brightness(1) drop-shadow(0 0 3px #f04637);
-  }
-  50% {
-    filter: brightness(1.4) drop-shadow(0 0 9px #f04637);
-  }
+#power-button.power-off svg path {
+  stroke-width: 2.6;
+  stroke: #ff6a5c;
 }
 
 
@@ -682,15 +681,15 @@ main {
 /* Shown instead of the canvases while the scope rate cycle button is set to
    "Off", or while the radio itself is off/disconnected — the WS feed is
    closed at that point (see waterfall.js), this is just the empty-state
-   hint. Text sits at the BOTTOM of the area (Nutzer-Wunsch, 2026-12-02:
-   "soll 'no scope data' unten im wasserfall stehen"), not centered. */
+   hint. Centered in the waterfall window (Nutzer-Wunsch, 2026-12-02,
+   follow-up: "soll mittig im wasserfallfenster sitzen" — the first attempt
+   had put it at the bottom instead). */
 .waterfall-off-hint {
   position: absolute;
   inset: 0;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding-bottom: 0.6rem;
   color: var(--text-dim);
   font-size: 0.8rem;
   pointer-events: none;

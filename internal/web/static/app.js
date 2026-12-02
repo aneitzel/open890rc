@@ -5761,7 +5761,12 @@ function initTuneWheel(cv, preview = false, onDoubleTap = null) {
     raf = requestAnimationFrame(coast);
   }
   cv.addEventListener("pointerdown", (e) => {
-    if (controlsDisabled && !preview) return;
+    // Spins even while controlsDisabled (Nutzer-Wunsch, 2026-12-02: "drehrad
+    // lässt sich bei off nicht drehen") — the turn()/applied-ridge logic
+    // further below still gates the actual adjustFreq() call behind
+    // "!controlsDisabled", so this never sends anything to a radio that
+    // isn't there, it just lets the wheel itself keep moving under the
+    // finger/mouse.
     cv.setPointerCapture(e.pointerId);
     dragging = true;
     vel = 0;
@@ -5808,7 +5813,6 @@ function initTuneWheel(cv, preview = false, onDoubleTap = null) {
     "wheel",
     (e) => {
       e.preventDefault();
-      if (controlsDisabled && !preview) return;
       vel += -(e.deltaY || e.deltaX) * 0.02;
       startCoast();
     },
