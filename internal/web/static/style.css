@@ -5357,7 +5357,11 @@ main.controls-off #scope-toggle-button.active {
   position: absolute;
   inset: 0;
   z-index: 2;
-  background: #141414;
+  /* Was a hardcoded #141414, visibly lighter/warmer than the rest of the
+     page's own background (Nutzer-Report, 2026-12-02: "der hintergrund der
+     analog meter in mobilansicht ist nicht identisch mit dem restlichen
+     hintergrund der ansicht") — matches main's own var(--panel) now. */
+  background: var(--panel);
   padding: 0.3rem 0.15rem;
   display: flex;
   flex-direction: column;
