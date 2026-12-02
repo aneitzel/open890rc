@@ -2164,6 +2164,16 @@ main {
 main [inert] {
   opacity: 0.4;
 }
+/* The desktop tune wheel stays fully visible/coloured even though it's
+   still marked inert (non-interactive) while the radio is off (Nutzer-
+   Wunsch 2026-12-02: "Elemente einfach ausgruen, bis auf das Drehrad") —
+   an id-qualified selector beats the plain attribute one above. The phone
+   wheel (#tune-wheel) needs no such override: it lives in
+   #simple-mode-overlay, a sibling of <main> entirely, so the rule above
+   never reaches it in the first place. */
+main #tune-wheel-desktop[inert] {
+  opacity: 1;
+}
 
 /* PA warnings/alarms in the accent color as well. */
 .status-message.pa-warning {
@@ -4571,18 +4581,22 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   }
 }
 
-/* Radio off / not connected: a light blur on everything below the status
-   row (Nutzer-Wunsch 2026-10-23), on top of the existing opacity dim/inert
-   below — toggled in setControlsDisabled, which already walks the real
-   (non-display:contents) boxes under <main> for the same reason (a filter,
-   like opacity, has no effect on a display:contents element — no box to
-   paint it on). Deliberately a WIDER set than that function's own
+/* Radio off / not connected: everything below the status row loses its
+   colour (Nutzer-Wunsch 2026-12-02: "das blur ... testweise mal wegnehmen.
+   Elemente einfach ausgruen" — replaces the earlier blur(3px) version from
+   2026-10-23 with a plain greyscale, on top of the existing opacity dim/
+   inert below) — toggled in setControlsDisabled, which already walks the
+   real (non-display:contents) boxes under <main> for the same reason (a
+   filter, like opacity, has no effect on a display:contents element — no
+   box to paint it on). Deliberately a WIDER set than that function's own
    inert-exemption list: the meter/frequency/waterfall stay un-inert (so
    e.g. the frequency digits can still show "OFF" as static content) but
-   still get blurred here, unlike .status-row and its message line which
-   stay fully sharp. */
+   still get greyed out here, unlike .status-row and its message line which
+   stay fully in colour. The desktop tune wheel is explicitly exempted
+   (see setControlsDisabled's own comment) — it keeps its own colour even
+   while off. */
 .off-blur {
-  filter: blur(3px);
+  filter: grayscale(1);
   transition: filter 0.3s ease;
 }
 /* Suppresses the transition above for one frame right as the shutdown

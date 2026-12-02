@@ -199,14 +199,24 @@ function updateTrafficOverlay(kbyte) {
 // never arrives on other OSes, the rows then just stay hidden).
 const trafCpuRow = document.getElementById("traf-cpu-row");
 const trafRamRow = document.getElementById("traf-ram-row");
-function updateServerLoad(cpuPct, ramPct) {
+const trafTempRow = document.getElementById("traf-temp-row");
+function updateServerLoad(cpuPct, ramPct, tempC) {
   trafCpuRow.hidden = false;
   trafRamRow.hidden = false;
   document.getElementById("traf-cpu").textContent = `${Math.round(cpuPct)}%`;
   document.getElementById("traf-ram").textContent = `${Math.round(ramPct)}%`;
+  // Temperature (Nutzer-Wunsch, 2026-12-02): "wenn verfügbar" — the server
+  // only ever includes this field when it could actually read it (a
+  // Raspberry Pi's thermal zone), so its own row stays hidden otherwise,
+  // same "absent = hide the row" pattern as CPU/RAM's own first appearance.
+  if (tempC !== undefined) {
+    trafTempRow.hidden = false;
+    document.getElementById("traf-temp").textContent = `${tempC.toFixed(1)} °C`;
+  }
 }
 trafCpuRow.hidden = true;
 trafRamRow.hidden = true;
+trafTempRow.hidden = true;
 let lastTrafficKbyte = { ctrl: 0, audio: 0, scope: 0 };
 setInterval(() => {
   const kbyte = {};
@@ -6291,6 +6301,13 @@ function applyControlsDisabled(disabled) {
   document.getElementById("tx-area-button").inert = disabled;
   document.getElementById("tune-wheel").inert = disabled;
   document.getElementById("tune-wheel-desktop").inert = disabled;
+  // #tune-wheel-desktop is a direct child of <main> (not inside .controls),
+  // so the generic loop above already reached it and added .off-blur like
+  // any other control — undo that one, it should keep its own colour even
+  // while inert (Nutzer-Wunsch, 2026-12-02: "Elemente einfach ausgruen, bis
+  // auf das Drehrad"). Its opacity is handled separately in CSS
+  // (main #tune-wheel-desktop[inert]).
+  document.getElementById("tune-wheel-desktop").classList.remove("off-blur");
 }
 
 // PA access (LAN, admins, users with the PA flag): everybody else gets the PA
@@ -6833,7 +6850,7 @@ function connect() {
       return;
     }
     if (data.type === "serverLoad") {
-      updateServerLoad(data.cpu, data.ram);
+      updateServerLoad(data.cpu, data.ram, data.temp);
       return;
     }
     if (data.type === "chatCleared") {

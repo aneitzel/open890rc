@@ -113,6 +113,24 @@ func readSysLoad() (cpuPct, ramPct float64, ok bool) {
 	return cpuPct, ramPct, true
 }
 
+// readServerTempC reads the server's own CPU/SoC temperature for the Traffic
+// window (Nutzer-Wunsch, 2026-12-02: "wenn verfügbar"), from the standard
+// Linux thermal-zone sysfs file (millidegrees Celsius) — present on every
+// Raspberry Pi, absent on most other systems (macOS during local
+// development included), where this just returns ok=false and the caller
+// skips the field entirely rather than showing a bogus reading.
+func readServerTempC() (float64, bool) {
+	data, err := os.ReadFile("/sys/class/thermal/thermal_zone0/temp")
+	if err != nil {
+		return 0, false
+	}
+	milliC, err := strconv.ParseFloat(strings.TrimSpace(string(data)), 64)
+	if err != nil {
+		return 0, false
+	}
+	return milliC / 1000, true
+}
+
 // wantMeter is the extra radio meter ("alc" = RM1, "id" = RM4, "" = none) a
 // browser currently has selected on the gauge. The radio only streams these
 // after "RM<P1>1" (P2 = 1 read; "RM<P1>0" = do not read, per the Kenwood
@@ -497,7 +515,16 @@ func main() {
 			if !ok {
 				continue
 			}
-			payload, _ := json.Marshal(map[string]any{"type": "serverLoad", "cpu": cpuPct, "ram": ramPct})
+			msg := map[string]any{"type": "serverLoad", "cpu": cpuPct, "ram": ramPct}
+			// Server temperature, shown as its own row under RAM when
+			// available (Nutzer-Wunsch, 2026-12-02) — a Raspberry Pi always
+			// has this, a dev machine without a thermal_zone0 simply doesn't
+			// get the field at all, same "cosmetic, skip if absent" spirit
+			// as readSysLoad's own ok=false above.
+			if tempC, ok := readServerTempC(); ok {
+				msg["temp"] = tempC
+			}
+			payload, _ := json.Marshal(msg)
 			h.Broadcast(payload)
 		}
 	}()
