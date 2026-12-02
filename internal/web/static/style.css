@@ -2182,16 +2182,13 @@ main {
 main [inert] {
   opacity: 0.4;
 }
-/* The desktop tune wheel stays fully visible/coloured even though it's
-   still marked inert (non-interactive) while the radio is off (Nutzer-
-   Wunsch 2026-12-02: "Elemente einfach ausgruen, bis auf das Drehrad") —
-   an id-qualified selector beats the plain attribute one above. The phone
-   wheel (#tune-wheel) needs no such override: it lives in
-   #simple-mode-overlay, a sibling of <main> entirely, so the rule above
-   never reaches it in the first place. */
-main #tune-wheel-desktop[inert] {
-  opacity: 1;
-}
+/* The desktop tune wheel is no longer ever marked inert at all (Nutzer-
+   Wunsch 2026-12-02: "wenn aus soll man trotzdem das vfo drehrad drehen
+   können" — see setControlsDisabled's own comment), so the rule above
+   never reaches it either way; it also lost its .off-blur class the same
+   day ("Elemente einfach ausgruen, bis auf das Drehrad"), so it now just
+   stays fully visible/coloured by default, no override rule needed here
+   any more. */
 
 /* PA warnings/alarms in the accent color as well. */
 .status-message.pa-warning {
@@ -5050,6 +5047,24 @@ main.controls-off .slider::-moz-range-thumb {
 .ascope,
 .filter-graph {
   opacity: 0.85;
+}
+/* Radio off/disconnected still has to win over the 0.85 above (Nutzer-
+   Report, 2026-12-02: "die filterbreite ist noch voll zu sehen und nicht
+   ausgegraut" — first suspected the usual specificity-tie trap found
+   repeatedly elsewhere in this file, but the real cause ran deeper:
+   setControlsDisabled sets el.inert = true on every dim target, but on an
+   SVGElement (#ascope is an <svg>, not an HTMLElement) that assignment
+   does NOT reflect to the actual inert="" content attribute in this
+   engine (verified live: el.inert read back true, el.hasAttribute("inert")
+   stayed false) — so a CSS [inert] selector can never match this element
+   at all, no matter its specificity. .classList.toggle("off-blur", ...)
+   right next to it in the same loop has no such SVG quirk (classList
+   works the same on every Element), so keying off that class instead
+   -- compound with .ascope/.filter-graph for specificity -- reaches the
+   element reliably. */
+.ascope.off-blur,
+.filter-graph.off-blur {
+  opacity: 0.4;
 }
 
 /* PA buttons (only with a PA connected): on desktop app.js puts #pa-row into the first button row's flex

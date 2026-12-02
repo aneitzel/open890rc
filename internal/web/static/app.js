@@ -6235,7 +6235,7 @@ function applyControlsDisabled(disabled) {
     // would only fight the former and the generic inert the latter already
     // covers — without this, the waterfall-wrap ended up stuck at 0.4
     // instead of snapping back to fully visible once "Spektrum aus" showed.
-    if (el.matches(".status-row, .meter-block, #freq, .status-message-desktop, .waterfall-wrap")) {
+    if (el.matches(".status-row, .meter-block, #freq, .status-message-desktop, .waterfall-wrap, #tune-wheel-desktop")) {
       // Blur has a WIDER scope than the inert-exemption above (Nutzer-Wunsch
       // 2026-10-23: "alles unter der ersten Zeile" — really everything,
       // including the meter and the "OFF" frequency display, unlike their
@@ -6255,6 +6255,12 @@ function applyControlsDisabled(disabled) {
       // instead of .meter-block, leaving #status-info untouched.
       if (el.matches(".meter-block")) {
         document.getElementById("meter-tx-toggle")?.classList.toggle("off-blur", disabled);
+      } else if (el.matches("#tune-wheel-desktop")) {
+        // Stays interactive AND fully coloured even while off (Nutzer-
+        // Wunsch, 2026-12-02: "soll man trotzdem das vfo drehrad drehen
+        // können" / "Elemente einfach ausgruen, bis auf das Drehrad") —
+        // no .inert, no .off-blur at all; see setControlsDisabled's own
+        // comment for why spinning it while off is still safe.
       } else if (el.matches(".waterfall-wrap")) {
         // See waterfallBlurTargets' own comment: chat stays sharp/usable
         // while just the radio is off, blurred along with everything else
@@ -6299,15 +6305,19 @@ function applyControlsDisabled(disabled) {
   // the generic loop, disabled from applyAdminUi) since it IS reached by
   // that loop, living inside <main> itself.
   document.getElementById("tx-area-button").inert = disabled;
-  document.getElementById("tune-wheel").inert = disabled;
-  document.getElementById("tune-wheel-desktop").inert = disabled;
-  // #tune-wheel-desktop is a direct child of <main> (not inside .controls),
-  // so the generic loop above already reached it and added .off-blur like
-  // any other control — undo that one, it should keep its own colour even
-  // while inert (Nutzer-Wunsch, 2026-12-02: "Elemente einfach ausgruen, bis
-  // auf das Drehrad"). Its opacity is handled separately in CSS
-  // (main #tune-wheel-desktop[inert]).
-  document.getElementById("tune-wheel-desktop").classList.remove("off-blur");
+  // The tune wheels stay interactive AND fully coloured even while off
+  // (Nutzer-Wunsch, 2026-12-02: "wenn aus soll man trotzdem das vfo
+  // drehrad drehen können" / "Elemente einfach ausgruen, bis auf das
+  // Drehrad") — #tune-wheel-desktop is exempted from the generic loop's
+  // own .inert/.off-blur entirely above (it's a direct child of <main>,
+  // not inside .controls, so that loop reaches it like any other
+  // control otherwise); the phone wheel (#tune-wheel) never went through
+  // that loop in the first place, it lives in #simple-mode-overlay, a
+  // sibling of <main> entirely. Safe regardless of either: the wheel's own
+  // drag handler already gates the actual frequency command behind
+  // "!controlsDisabled" (see initTuneWheel's "applied" tracking), so
+  // spinning it while off still moves/animates the wheel but never
+  // actually sends anything to a radio that isn't there.
 }
 
 // PA access (LAN, admins, users with the PA flag): everybody else gets the PA
