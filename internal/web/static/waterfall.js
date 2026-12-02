@@ -106,24 +106,33 @@
   //
   // Not a plain mirror, though: a first attempt (a simple involution
   // reflecting the slider's own [LEVEL_MIN,255] straight onto the same
-  // range) left the first chunk of the new travel completely dead
-  // (Nutzer-Report, same session, right after: "der regelbereich beginnt
-  // viel zu tief, in der ersten hälfte des reglebereichs sehe ich nicht
-  // mal signale im wasserfall"). Checked against representative raw bytes
-  // (mostly-noise band with a few moderate/strong signals): with Ceiling
-  // at its own default 255, every floor above roughly 200 already clips
-  // the entire test set to black — raising it further (up to the old
-  // 255 ceiling) makes no visible difference at all, it was already dead
-  // weight on the ORIGINAL slider too, just tucked away at its rarely-
-  // dragged-that-far top end instead of its (very first touched) bottom
-  // one. FLOOR_MAX_EFFECTIVE caps the THRESHOLD's own usable span at that
-  // point and stretches it across the FULL slider travel instead, so the
-  // whole handle range stays responsive. sliderToFloor/floorToSlider are
-  // two distinct functions (not one shared involution) because the
-  // slider's own domain ([LEVEL_MIN,255], kept exactly as is since it also
-  // sets the shared visual track Ceiling overlays) and the threshold's
-  // effective range ([LEVEL_MIN,FLOOR_MAX_EFFECTIVE]) are different sizes.
-  const FLOOR_MAX_EFFECTIVE = 200;
+  // range, FLOOR_MAX_EFFECTIVE=200) left roughly the first half of the new
+  // travel still dead (Nutzer-Report, same session, right after: "die
+  // erste hälfte des reglebreichs ist immer noch nutzlos.. um auf den
+  // rauschflor abzugleichen muss ich fast auf 1/2 des bereiches schieben"
+  // — confirmed with a screenshot of Floor and Ceiling's handles sitting
+  // right next to each other, both pushed well past the middle). That
+  // first guess was itself based on a representative-but-made-up byte
+  // table, not real data — re-measured live instead this time, sampling
+  // real incoming lines directly over the browser's own /waterfall-ws
+  // connection: on the band/time this was tuned against, the (inverted,
+  // "v")  signal distribution sat almost entirely within roughly v=115
+  // (10th percentile) to v=187 (observed max), median ~124 — nowhere near
+  // 200. FLOOR_MAX_EFFECTIVE caps the THRESHOLD's own usable span just
+  // above that real observed range (floor=140 sits just above the 90th
+  // percentile, ~141) and stretches [LEVEL_MIN,FLOOR_MAX_EFFECTIVE] across
+  // the FULL slider travel, so typical noise is already close to showing
+  // near the left end instead of needing half the travel just to get
+  // there. Like LEVEL_MIN's own original 2026-10-05 tuning, this is a
+  // static constant from one real but single measurement, not something
+  // that re-calibrates itself per band/antenna/time of day — a different
+  // real-world noise floor may call for another pass of this same kind of
+  // live tuning later. sliderToFloor/floorToSlider are two distinct
+  // functions (not one shared involution) because the slider's own domain
+  // ([LEVEL_MIN,255], kept exactly as is since it also sets the shared
+  // visual track Ceiling overlays) and the threshold's effective range
+  // ([LEVEL_MIN,FLOOR_MAX_EFFECTIVE]) are different sizes.
+  const FLOOR_MAX_EFFECTIVE = 140;
   function sliderToFloor(sliderValue) {
     const frac = (sliderValue - LEVEL_MIN) / (255 - LEVEL_MIN); // 0 at the left end, 1 at the right
     return Math.round(FLOOR_MAX_EFFECTIVE - frac * (FLOOR_MAX_EFFECTIVE - LEVEL_MIN));
