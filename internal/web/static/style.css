@@ -832,7 +832,13 @@ main {
     inset 0 -1px 2px rgba(0, 0, 0, 0.45),
     0 2px 3px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  padding: 0.3rem 1.5rem 0.3rem 0.6rem;
+  /* Symmetric now (Nutzer-Report, 2026-12-02: "text ist nicht mittig auf
+     diesen buttons in beiden ansichten") — the previous 0.6rem/1.5rem
+     split reserved room for the dropdown arrow (::after) on the right
+     only, which visually shifted the label itself off-centre; matching
+     the padding on both sides centres the label properly, with the arrow
+     sitting in the same reserved space the left side now also has. */
+  padding: 0.3rem 1.5rem;
   border-radius: 4px;
   position: relative;
 }
