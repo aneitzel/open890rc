@@ -91,6 +91,48 @@
   // cover LEVEL_MIN..255 (Nutzer-Wunsch, 2026-10-05).
   const LEVEL_MIN = 90;
 
+  // The Floor SLIDER's own handle position is deliberately the mirror image
+  // of the semantic floor/suppression threshold it drives (Nutzer-Report,
+  // 2026-12-02, confirmed live with Auto off: dragging right made the
+  // waterfall blacker/MORE suppressed, which is mathematically what the
+  // old direct 1:1 mapping (floor = slider value) was always supposed to
+  // do — but the operator's own expectation/preference is the opposite:
+  // "nach rechts soll der Floor-Wert im Display steigen", i.e. right =
+  // LESS suppression, more of the band visible. remapValue/remapSpectrum/
+  // colorFor and the Auto-tracking maths are all untouched — all
+  // independently verified correct against the floor THRESHOLD's own
+  // stated meaning — only the translation between the slider's raw value
+  // and that threshold changes here.
+  //
+  // Not a plain mirror, though: a first attempt (a simple involution
+  // reflecting the slider's own [LEVEL_MIN,255] straight onto the same
+  // range) left the first chunk of the new travel completely dead
+  // (Nutzer-Report, same session, right after: "der regelbereich beginnt
+  // viel zu tief, in der ersten hälfte des reglebereichs sehe ich nicht
+  // mal signale im wasserfall"). Checked against representative raw bytes
+  // (mostly-noise band with a few moderate/strong signals): with Ceiling
+  // at its own default 255, every floor above roughly 200 already clips
+  // the entire test set to black — raising it further (up to the old
+  // 255 ceiling) makes no visible difference at all, it was already dead
+  // weight on the ORIGINAL slider too, just tucked away at its rarely-
+  // dragged-that-far top end instead of its (very first touched) bottom
+  // one. FLOOR_MAX_EFFECTIVE caps the THRESHOLD's own usable span at that
+  // point and stretches it across the FULL slider travel instead, so the
+  // whole handle range stays responsive. sliderToFloor/floorToSlider are
+  // two distinct functions (not one shared involution) because the
+  // slider's own domain ([LEVEL_MIN,255], kept exactly as is since it also
+  // sets the shared visual track Ceiling overlays) and the threshold's
+  // effective range ([LEVEL_MIN,FLOOR_MAX_EFFECTIVE]) are different sizes.
+  const FLOOR_MAX_EFFECTIVE = 200;
+  function sliderToFloor(sliderValue) {
+    const frac = (sliderValue - LEVEL_MIN) / (255 - LEVEL_MIN); // 0 at the left end, 1 at the right
+    return Math.round(FLOOR_MAX_EFFECTIVE - frac * (FLOOR_MAX_EFFECTIVE - LEVEL_MIN));
+  }
+  function floorToSlider(floorValue) {
+    const frac = (FLOOR_MAX_EFFECTIVE - floorValue) / (FLOOR_MAX_EFFECTIVE - LEVEL_MIN);
+    return Math.round(LEVEL_MIN + frac * (255 - LEVEL_MIN));
+  }
+
   function loadLevel(key, fallback) {
     try {
       const v = parseInt(localStorage.getItem(key), 10);
@@ -641,7 +683,10 @@
     const min = Number(floorSlider.min);
     const max = Number(floorSlider.max);
     const span = max - min || 1;
-    const loPct = ((floor - min) / span) * 100;
+    // Floor: the native thumb's own raw value (not the remapped semantic
+    // floor, see sliderToFloor/floorToSlider's own comment) so the fill bar
+    // always tracks where the handle actually, visually sits.
+    const loPct = ((Number(floorSlider.value) - min) / span) * 100;
     const hiPct = ((ceiling - min) / span) * 100;
     levelFill.style.left = `${loPct}%`;
     levelFill.style.right = `${100 - hiPct}%`;
@@ -649,12 +694,12 @@
 
   floorSlider.min = LEVEL_MIN;
   ceilingSlider.min = LEVEL_MIN;
-  floorSlider.value = floor;
+  floorSlider.value = floorToSlider(floor);
   ceilingSlider.value = ceiling;
   updateLevelFill();
 
   floorSlider.addEventListener("input", () => {
-    floor = Number(floorSlider.value);
+    floor = sliderToFloor(Number(floorSlider.value));
     PALETTE = buildPalette();
     updateLevelFill();
     persistLevel(FLOOR_KEY, floor);
@@ -742,7 +787,7 @@
 
     floor = newFloor;
     PALETTE = buildPalette();
-    floorSlider.value = floor;
+    floorSlider.value = floorToSlider(floor);
     updateLevelFill();
   }
 
