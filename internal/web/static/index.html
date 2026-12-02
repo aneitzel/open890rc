@@ -435,21 +435,10 @@
     <div class="btn-group scope-keep simple-mode-group" id="chat-mode-group"><button type="button" id="chat-mode-button" title="Chat anstelle des Wasserfalls anzeigen">CHAT</button></div>
     <div class="btn-group"><button type="button" id="scope-rate-button" class="small-btn" title="Spektrum-Geschwindigkeit (Hi/Mid/Lo)">Hi</button></div>
     <select id="scope-span-select" class="scope-span-select" data-i18n-title title="Breite des Spectrum"></select>
-    <!-- Ported from open705's scope title bar, same text/colour/letter-
-         spacing (Nutzer-Wunsch, 2026-12-02: "soll rechts vom breiten-
-         dropdown sitzen") — unlike open705's own version (absolutely
-         centred on its own title bar), this one just sits inline in the
-         existing toolbar row, right after the span dropdown. Desktop only. -->
-    <span class="scope-title-text">SPECTRUM SCOPE</span>
-    <label class="scope-auto-label max-hold-group" title="Spitzenwerte im Hintergrund halten">
-      <input type="checkbox" id="scope-maxhold-checkbox" checked>
-      Max Hold
-    </label>
-    <label class="scope-auto-label scope-smooth-group">
-      <input type="checkbox" id="scope-smooth-checkbox" checked>
-      Smooth
-    </label>
-    <select id="scope-color-select" class="scope-span-select" aria-label="Farbschema für Wasserfall" data-i18n-title title="Farbschema für Wasserfall"></select>
+    <!-- Moved here, right after the span dropdown (Nutzer-Wunsch,
+         2026-12-02: "den slider und selektor für auto floor rechts vom
+         breiten dropdown") — were previously further right, past
+         Max Hold/Smooth/colour. -->
     <div class="dual-slider scope-level-slider" data-i18n-title title="Links = Nullpunkt/Rauschboden / Rechts = Kontrast">
       <div class="dual-slider-track"></div>
       <div class="dual-slider-fill" id="scope-level-fill"></div>
@@ -460,6 +449,21 @@
       <input type="checkbox" id="scope-auto-level" checked>
       Auto
     </label>
+    <!-- Ported from open705's scope title bar, same text/colour/letter-
+         spacing (Nutzer-Wunsch, 2026-12-02: "soll rechts vom breiten-
+         dropdown sitzen") — unlike open705's own version (absolutely
+         centred on its own title bar), this one just sits inline in the
+         existing toolbar row. Desktop only. -->
+    <span class="scope-title-text">SPECTRUM SCOPE</span>
+    <label class="scope-auto-label max-hold-group" title="Spitzenwerte im Hintergrund halten">
+      <input type="checkbox" id="scope-maxhold-checkbox" checked>
+      Max Hold
+    </label>
+    <label class="scope-auto-label scope-smooth-group">
+      <input type="checkbox" id="scope-smooth-checkbox" checked>
+      Smooth
+    </label>
+    <select id="scope-color-select" class="scope-span-select" aria-label="Farbschema für Wasserfall" data-i18n-title title="Farbschema für Wasserfall"></select>
     <!-- Ported from open705's scope title bar (Nutzer-Wunsch, 2026-11-30);
          moved here from inside the spectrum canvas on a follow-up request
          ("in die toolbar über dem spektrum, ganz nach rechts") — pushed to
