@@ -4497,6 +4497,20 @@ meterTxToggle.addEventListener("click", (e) => {
   if (e.target.closest(".meter-mode-row")) return; // those buttons have their own click handler
   setDesktopMeterView(DESKTOP_METER_VIEWS[(DESKTOP_METER_VIEWS.indexOf(desktopMeterView) + 1) % DESKTOP_METER_VIEWS.length]);
 });
+// Mobile: a plain click on the gauge cycles just the two NEEDLE skins,
+// "analog" <-> "705" (Nutzer-Wunsch, 2026-12-02: "analog meter umschaltbar
+// machen auch in mobilmode, aber nur zwischen den beiden analogen") — the
+// third desktop view, "bars", is deliberately not part of this cycle: that
+// one is already reached on phone via the separate ANALOG button
+// (setAnalogMode), which shows/hides the needle entirely. Bound directly to
+// #meter-analog rather than meterTxToggle (which the desktop handler above
+// uses): on phone with ANALOG mode on, the gauge is the very same element
+// but relocated into #analog-area (see setAnalogMode), no longer a
+// descendant of meterTxToggle for click bubbling to reach it there.
+document.getElementById("meter-analog").addEventListener("click", () => {
+  if (window.matchMedia("(min-width: 800px)").matches) return;
+  setDesktopMeterView(desktopMeterView === "705" ? "analog" : "705");
+});
 
 // Setup overlay: lets the browser tell the server which radio to dial,
 // instead of that being fixed by CLI flags at server startup. Opened by the
