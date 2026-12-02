@@ -3599,6 +3599,17 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   .simple-mode-group {
     display: flex;
   }
+  /* Same [hidden]-vs-author-rule trap found repeatedly elsewhere in this
+     file (.overlay-panel label[hidden], .ascope[hidden], ...): an author
+     rule always beats the UA default display:none for [hidden], regardless
+     of specificity or source order. Without this, #chat-mode-group stayed
+     visible on phone even with chatApplyEnabled's own "hidden = !enabled"
+     set correctly (Nutzer-Report, 2026-12-02: "wenn die chatfunktion
+     disabled ist darf der chat button im mobilmode auch nicht mehr
+     angezeigt werden, ist ohne funktion"). */
+  .simple-mode-group[hidden] {
+    display: none;
+  }
   .waterfall-row.scope-is-off > :not(.scope-keep) {
     display: none;
   }
