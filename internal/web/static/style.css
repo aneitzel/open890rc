@@ -860,6 +860,19 @@ main {
   white-space: nowrap;
   border-radius: 4px;
   position: relative;
+  /* Fixed width (Nutzer-Wunsch, 2026-12-03: "die drei button sollen eine
+     fixe breite haben ... es wäre aber auf dem button genügend platz") —
+     Band/Mode/Filter share this one class/width, so they stay the same
+     size as each other regardless of which one's label is currently
+     longer (160m vs 80m, USB-D vs LSB, ...), instead of each shrink-
+     wrapping to its own content width and jumping around. 6rem/96px
+     measured live against every real label this app shows (the BANDS
+     array in this file, every mode the dropdown lists, FILA/FILB/FILC):
+     the widest is "USB-D" at ~89.25px including this padding, so 96px
+     leaves a few px of slack. text-align:center keeps the (now often
+     shorter-than-the-box) label centred instead of hugging the padding. */
+  width: 6rem;
+  text-align: center;
 }
 
 .mode-button::after {
