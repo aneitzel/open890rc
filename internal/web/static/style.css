@@ -849,7 +849,13 @@ main {
      hyphen is a normal CSS line-break opportunity, so a button that was
      merely a little too narrow for "PSK-R" broke it into "PSK-"/"R"
      instead of just rendering it wider). */
-  padding: 0.3rem 1.5rem;
+  /* 1.5rem each side was wider than needed for the arrow (Nutzer-Report,
+     2026-12-03, screenshot: "wirken relativ breit. müssen die so breit
+     werden?") — 1rem leaves enough clearance for the ::after arrow
+     (sitting 0.6rem from the edge, ~0.28rem half-width) while visibly
+     narrowing every button, still symmetric so the centring fix above
+     holds. */
+  padding: 0.3rem 1rem;
   line-height: 1;
   white-space: nowrap;
   border-radius: 4px;
