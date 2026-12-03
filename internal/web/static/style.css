@@ -832,55 +832,34 @@ main {
     inset 0 -1px 2px rgba(0, 0, 0, 0.45),
     0 2px 3px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  /* Symmetric (Nutzer-Report, 2026-12-02: "text ist nicht mittig auf diesen
-     buttons in beiden ansichten") — the previous 0.6rem/1.5rem split
-     reserved room for the dropdown arrow (::after) on the right only,
-     which visually shifted the label itself off-centre horizontally;
-     matching the padding on both sides centres it, with the arrow sitting
-     in the same reserved space the left side now also has. That turned
-     out to not be what was actually reported, though (Nutzer-Korrektur,
-     same day: "mittig meinte ich höhentechnisch, die höhe war nicht in
-     der mitte") — line-height:1 removes the font's own default leading
-     (a likely source of vertical glyph-vs-box asymmetry that this box's
-     plain, already-symmetric top/bottom padding can't fix on its own).
-     white-space:nowrap stops a label with a hyphen (PSK-R) from wrapping
-     onto two lines at all (Nutzer-Report, same day, screenshot: "bei
-     PSK-R und anderen längeren modes ist es nun total verhauen" — a
-     hyphen is a normal CSS line-break opportunity, so a button that was
-     merely a little too narrow for "PSK-R" broke it into "PSK-"/"R"
-     instead of just rendering it wider). */
-  /* 1.5rem each side was wider than needed for the arrow (Nutzer-Report,
-     2026-12-03, screenshot: "wirken relativ breit. müssen die so breit
-     werden?") — 1rem leaves enough clearance for the ::after arrow
-     (sitting 0.6rem from the edge, ~0.28rem half-width) while visibly
-     narrowing every button, still symmetric so the centring fix above
-     holds. */
-  padding: 0.3rem 1rem;
+  /* Centring history: padding symmetry (2026-12-02) fixed the label sitting
+     off-centre horizontally, white-space:nowrap + line-height:1 (same day)
+     fixed PSK-R wrapping to two lines and vertical glyph position, and a
+     fixed width (2026-12-03) kept Band/Mode/Filter the same size as each
+     other regardless of label length (widest real label: "USB-D").
+     Reworked again the same day (Nutzer-Frage: "was wenn wir den pfeil mit
+     zum Text zählen, dann könnten die buttons in der breite kleiner
+     werden") — the arrow used to be position:absolute, entirely outside
+     the text's own layout, so centring the text alone always left the
+     arrow's reserved clearance as extra width nothing else needed. Now a
+     flex row centres the label AND the arrow as one group (gap between
+     them), so the button only needs to be as wide as label+gap+arrow
+     actually require — re-measured live against "USB-D" (still the
+     widest real label) for the new width below. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.7rem;
   line-height: 1;
   white-space: nowrap;
   border-radius: 4px;
-  position: relative;
-  /* Fixed width (Nutzer-Wunsch, 2026-12-03: "die drei button sollen eine
-     fixe breite haben ... es wäre aber auf dem button genügend platz") —
-     Band/Mode/Filter share this one class/width, so they stay the same
-     size as each other regardless of which one's label is currently
-     longer (160m vs 80m, USB-D vs LSB, ...), instead of each shrink-
-     wrapping to its own content width and jumping around. 6rem/96px
-     measured live against every real label this app shows (the BANDS
-     array in this file, every mode the dropdown lists, FILA/FILB/FILC):
-     the widest is "USB-D" at ~89.25px including this padding, so 96px
-     leaves a few px of slack. text-align:center keeps the (now often
-     shorter-than-the-box) label centred instead of hugging the padding. */
-  width: 6rem;
-  text-align: center;
+  width: 5.3rem;
 }
 
 .mode-button::after {
   content: "";
-  position: absolute;
-  right: 0.6rem;
-  top: 50%;
-  translate: 0 -25%;
+  flex: none;
   border: 0.28rem solid transparent;
   border-top-color: #b8bcc0;
   opacity: 0.7;
