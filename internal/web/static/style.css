@@ -5118,8 +5118,14 @@ main.controls-off .slider::-moz-range-thumb {
    other, but #pa-row is a nested flex container, so its buttons otherwise used ITS OWN .ctrl-row-buttons
    default of 0.6rem, visibly wider spacing than the row above it (Nutzer-Report, 2026-11-07). */
 @media (min-width: 800px) {
+  /* order was 7 here, tied with TUNE's own (also 7) after the 2026-12-04
+     renumbering for RX ANT — a tie between PA-row's forced 100%-width
+     break and TUNE's normal flex item pushed TUNE to a line of its own
+     AFTER PA-row instead of staying beside AT (Nutzer-Report, same day,
+     screenshot: "tune button nach unten gewandert"). Bumped to 8, one
+     past TUNE again, same relative gap the two always had. */
   .ctrl-row-1 > #pa-row {
-    order: 7;
+    order: 8;
     flex: 0 0 100%;
     justify-content: flex-start;
     padding-left: 0;
