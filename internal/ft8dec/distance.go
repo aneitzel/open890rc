@@ -33,13 +33,8 @@ func locatorCenter(loc string) (lat, lon float64, ok bool) {
 	return lat, lon, true
 }
 
-// distance returns the great circle distance in km and the initial bearing in degrees (0-359) from one locator to another.
-func distance(from, to string) (km, bearing int, ok bool) {
-	la1, lo1, ok1 := locatorCenter(from)
-	la2, lo2, ok2 := locatorCenter(to)
-	if !ok1 || !ok2 {
-		return 0, 0, false
-	}
+// greatCircle returns the great circle distance in km and the initial bearing in degrees (0-359) between two points.
+func greatCircle(la1, lo1, la2, lo2 float64) (km, bearing int) {
 	const rad = math.Pi / 180
 	p1, p2, dl := la1*rad, la2*rad, (lo2-lo1)*rad
 	a := math.Sin((p2-p1)/2)*math.Sin((p2-p1)/2) + math.Cos(p1)*math.Cos(p2)*math.Sin(dl/2)*math.Sin(dl/2)
@@ -47,7 +42,33 @@ func distance(from, to string) (km, bearing int, ok bool) {
 	y := math.Sin(dl) * math.Cos(p2)
 	x := math.Cos(p1)*math.Sin(p2) - math.Sin(p1)*math.Cos(p2)*math.Cos(dl)
 	b := math.Mod(math.Atan2(y, x)/rad+360, 360)
-	return int(math.Round(d)), int(math.Round(b)) % 360, true
+	return int(math.Round(d)), int(math.Round(b)) % 360
+}
+
+// distance returns the great circle distance in km and the initial bearing in degrees (0-359) from one locator to another.
+func distance(from, to string) (km, bearing int, ok bool) {
+	la1, lo1, ok1 := locatorCenter(from)
+	la2, lo2, ok2 := locatorCenter(to)
+	if !ok1 || !ok2 {
+		return 0, 0, false
+	}
+	km, bearing = greatCircle(la1, lo1, la2, lo2)
+	return km, bearing, true
+}
+
+// DistanceToCall returns the great circle distance in km from the own locator to a call
+// sign's DXCC country reference point (see CountryLatLon) -- used for DX cluster spots,
+// which carry no locator of their own, only a call sign. Coarser than distance() above
+// (whole-country accuracy, not a 4/6-character square), ok is false when either the own
+// locator or the call sign's country/coordinates are unknown.
+func DistanceToCall(ownLocator, call string) (km int, ok bool) {
+	la1, lo1, ok1 := locatorCenter(ownLocator)
+	la2, lo2, ok2 := CountryLatLon(call)
+	if !ok1 || !ok2 {
+		return 0, false
+	}
+	km, _ = greatCircle(la1, lo1, la2, lo2)
+	return km, true
 }
 
 // sender finds who sent a message and the locator it carries. A standard message reads "<to> <from> <grid|report>" and a CQ

@@ -468,6 +468,10 @@
       <input type="checkbox" id="scope-smooth-checkbox" checked>
       Smooth
     </label>
+    <label class="scope-auto-label dxspot-toggle-group" data-i18n-title title="DX Spots im Spektrum ein/aus (Fenster separat öffnen über den DX Spot Pill)">
+      <input type="checkbox" id="dxspot-enable-checkbox">
+      DX spot
+    </label>
     <select id="scope-color-select" class="scope-span-select" aria-label="Farbschema für Wasserfall" data-i18n-title title="Farbschema für Wasserfall"></select>
     <!-- Ported from open705's scope title bar (Nutzer-Wunsch, 2026-11-30);
          moved here from inside the spectrum canvas on a follow-up request
@@ -553,6 +557,54 @@
         <div id="ft8-log" class="chat-log ft8-log"></div>
       </div>
     </div>
+    <!-- DX cluster spot feed window (Nutzer-Wunsch 2026-12-04), same small-pill/
+         draggable-panel chrome as chat/FT8 above. Everybody can view it (no
+         admin/PA gate, same as chat) -- configuring the shared cluster
+         connection itself is a Server Settings ("DX" tab) admin-only action.
+         The "DX spot" checkbox in the waterfall row just toggles this window's
+         own visibility (and the spectrum overlay below); spots themselves are
+         always received and buffered client-side regardless, so turning it
+         back on shows what came in while it was off, same as chat. -->
+    <div id="dxspot" class="dxspot" hidden>
+      <button type="button" id="dxspot-pill" class="chat-pill" title="DX Spots">DX <span id="dxspot-count"></span></button>
+      <div id="dxspot-panel" class="chat-panel dxspot-panel" hidden>
+        <div id="dxspot-head" class="chat-head">
+          <span class="chat-title">DX Spots</span>
+          <span class="chat-online"></span>
+          <button type="button" id="dxspot-min" class="chat-min" title="Verkleinern">&minus;</button>
+        </div>
+        <div id="dxspot-filters" class="dxspot-filters">
+          <select id="dxspot-band-filter" aria-label="Band Filter"></select>
+          <select id="dxspot-mode-filter" aria-label="Mode Filter"></select>
+          <input type="text" id="dxspot-call-filter" placeholder="Rufzeichen" autocomplete="off" spellcheck="false">
+        </div>
+        <div id="dxspot-cols" class="ft8-cols dxspot-cols">
+          <span class="dxspot-col-time">Zeit</span>
+          <span class="dxspot-col-freq">Freq</span>
+          <span class="dxspot-col-dx">DX</span>
+          <span class="dxspot-col-country" data-i18n>Land</span>
+          <span class="dxspot-col-km">km</span>
+          <span class="dxspot-col-mode">Mode</span>
+          <span class="dxspot-col-comment">Kommentar</span>
+          <span class="dxspot-col-spotter">Spotter</span>
+        </div>
+        <div id="dxspot-log" class="chat-log dxspot-log"></div>
+        <div id="dxspot-settings" class="dxspot-settings">
+          <label class="overlay-checkbox dxspot-overlay-toggle" title="Spots oben im Spektrum anzeigen">
+            <input type="checkbox" id="dxspot-overlay-checkbox">
+            <span data-i18n>Im Spektrum</span>
+          </label>
+          <label class="dxspot-age-row" title="Spots älter als dieser Wert werden ausgeblendet, Farbe verblasst mit dem Alter">
+            <span data-i18n>Max. Alter</span> <span class="ctrl-max" id="dxspot-age-value"></span>
+            <input type="range" id="dxspot-age-slider" min="5" max="60" step="5" value="30">
+          </label>
+          <label class="dxspot-age-row" title="Durchsichtigkeit des Fensters">
+            <span data-i18n>Transparenz</span> <span class="ctrl-max" id="dxspot-opacity-value"></span>
+            <input type="range" id="dxspot-opacity-slider" min="20" max="100" step="5" value="100">
+          </label>
+        </div>
+      </div>
+    </div>
     <div id="freq-keypad" class="freq-keypad" hidden>
       <div class="kp-grid">
         <button type="button" class="kp-key" data-key="1" style="grid-area: k1">1</button>
@@ -583,6 +635,7 @@
     <div class="overlay-tabs" role="tablist">
       <button type="button" class="overlay-tab active" data-tab="net">TS890</button>
       <button type="button" class="overlay-tab" data-tab="pa">PA</button>
+      <button type="button" class="overlay-tab" data-tab="dx">DXcluster</button>
       <button type="button" class="overlay-tab" data-tab="users">Benutzer</button>
       <button type="button" class="overlay-tab" data-tab="debug">Debug</button>
     </div>
@@ -639,6 +692,7 @@
       </label>
     </div>
     <div class="slider-pair" id="jitter-row">
+      <div class="mic-atten-col">
       <label data-i18n-title title="Lautstärke-Faktor der Server UDP Paket ans Radio">MIC PCM Scaling Faktor <span class="ctrl-max" id="tx-atten-value"></span>
         <div class="level-slider">
           <div class="level-slider-track"></div>
@@ -646,6 +700,8 @@
           <input type="range" id="tx-atten-slider" min="1" max="500" step="1" value="150">
         </div>
       </label>
+      <p class="mic-atten-hint" data-i18n>Experimental, nur anpassen wenn nötig (default = 15.0%)</p>
+      </div>
       <label>VoIP Jitter Buffer <span class="ctrl-max" id="jitter-value"></span>
         <div class="level-slider" id="jitter-level-slider">
           <div class="level-slider-track"></div>
@@ -685,7 +741,7 @@
     </label>
     <div id="amp-spe-fields">
     <div class="field-pair check-pair amp-port-pair">
-      <label>SPE Expert 1k5 COM port
+      <label>SPE Expert COM port
         <input type="text" id="amp-port" list="amp-port-list" autocomplete="off" placeholder="/dev/cu.usbserial-1430">
         <datalist id="amp-port-list"></datalist>
       </label>
@@ -700,6 +756,7 @@
     </div>
     </div>
     <div id="amp-rf2k-fields" hidden>
+    <p class="rf2k-experimental-notice">RF-KIT RF2K Unterstützung ist experimental, basierend auf der API Dokumentation v 0.9 von RF-KIT. Bei Problemen bitte Feedback.</p>
     <div class="field-pair check-pair amp-port-pair">
       <label>RF2K-S Host
         <input type="text" id="rf2k-host" autocomplete="off" placeholder="192.168.1.50">
@@ -727,6 +784,35 @@
       <input type="number" id="amp-max-power" min="5" max="100" placeholder="15">
       <span>watt</span>
     </label>
+    </div>
+    <div class="overlay-tabpanel" data-tab="dx" hidden>
+    <p class="rf2k-experimental-notice">DX Cluster Anbindung ist experimental, Protokoll nicht gegen den echten dxcluster.net getestet. Bei Problemen bitte Feedback.</p>
+    <div class="field-pair">
+      <label>DX Cluster Host
+        <input type="text" id="dx-host" autocomplete="off" placeholder="dxcluster.net">
+      </label>
+      <label>Port
+        <input type="number" id="dx-port" min="1" max="65535" placeholder="7300">
+      </label>
+    </div>
+    <div class="field-pair">
+      <label>Rufzeichen
+        <input type="text" id="dx-callsign" autocomplete="off" placeholder="DL1ABC" autocapitalize="characters">
+      </label>
+      <label>Passwort
+        <input type="password" id="dx-password" autocomplete="off">
+      </label>
+    </div>
+    <div class="field-pair check-pair amp-port-pair">
+      <label class="overlay-checkbox" title="DX Cluster automatisch verbinden">
+        <input type="checkbox" id="dx-auto">
+        auto connect
+      </label>
+    </div>
+    <div class="amp-actions">
+      <button type="button" id="dx-connect">verbinden</button>
+      <span class="overlay-status" id="dx-status"></span>
+    </div>
     </div>
     <div class="overlay-tabpanel" data-tab="users" hidden>
       <div class="overlay-caption">Benutzeranmeldung für Anwender ausserhalb des lokalen LAN</div>
@@ -887,6 +973,8 @@
             <option value="en">English</option>
             <option value="it">Italiano</option>
             <option value="es">Español</option>
+            <option value="nl">Nederlands</option>
+            <option value="fr">Français</option>
           </select>
         </label>
       </div>

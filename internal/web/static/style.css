@@ -1933,6 +1933,13 @@ main {
 .amp-actions { display: flex; justify-content: flex-start; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem; }
 .overlay-panel .amp-actions label { margin-bottom: 0; }
 
+/* Hinweis unter dem RF2K-S-Backend, über den restlichen RF2K-Feldern (Nutzer-Wunsch 2026-12-04) */
+.rf2k-experimental-notice {
+  margin: 0 0 1rem;
+  font-size: 0.75rem;
+  color: var(--text-dim);
+}
+
 /* "verbunden"/Fehlertext sitzt jetzt direkt neben dem Verbinden/Trennen-Button
    (Nutzer-Wunsch, 2026-11-02: der Text sass vorher in der gemeinsamen,
    vollbreiten Statuszeile ganz unten im Server-Einstellungen-Fenster — jedes
@@ -1960,6 +1967,13 @@ main {
    (title above slider), so each label here just needs to share the row. */
 .slider-pair { display: flex; gap: 0.75rem; margin-bottom: 1.5rem; }
 .slider-pair label { flex: 1; min-width: 0; margin-bottom: 0; }
+
+/* Wraps the MIC PCM Scaling label + its hint paragraph so it still acts as one
+   flex column of #jitter-row, like VoIP Jitter Buffer's plain label does
+   (Nutzer-Wunsch 2026-12-04: the setting should only be touched if needed). */
+.mic-atten-col { flex: 1; min-width: 0; }
+.mic-atten-col label { margin-bottom: 0; }
+.mic-atten-hint { margin: 0.4rem 0 0; font-size: 0.7rem; line-height: 1.4; color: var(--text-dim); }
 
 /* Extra breathing room above the TX-relay-mithören slider (2026-10-15 user
    request) — without this it sat right under the trim slider-pair above,
@@ -4041,6 +4055,15 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   }
 }
 
+/* PA model select: .overlay-panel label is flex-direction:column with the
+   default align-items:stretch, which stretches the select to the label's
+   full width (the panel's own width) even though .overlay-panel select
+   itself only sets max-width, not width - shrink it back to its content
+   width (Nutzer-Wunsch 2026-12-04). */
+.amp-backend-pair select {
+  align-self: flex-start;
+}
+
 /* PA tab: the COM port field takes the room, "auto connect" sits right next to it. */
 .amp-port-pair {
   align-items: flex-end;
@@ -5840,6 +5863,120 @@ main.controls-off #scope-toggle-button.active {
 .ft8-cty-hint a {
   color: inherit;
   text-decoration: underline;
+}
+
+/* DX cluster spot feed window (Nutzer-Wunsch 2026-12-04): same pill/draggable-
+   panel chrome as .chat/.ft8 above, desktop only like .ft8 (no phone layout).
+   Default corner is top-right (free: chat sits bottom-left, FT8 bottom-right). */
+.dxspot {
+  display: none;
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 6;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  text-align: left;
+  cursor: default;
+  touch-action: none;
+}
+.dxspot[hidden] { display: none !important; }
+@media (min-width: 800px) {
+  .dxspot:not([hidden]) {
+    display: block;
+  }
+}
+.dxspot-panel {
+  --ft8-bg-alpha: 0.85;
+  min-width: 420px;
+  width: min(680px, calc(100vw - 80px));
+  height: 260px;
+  background: rgba(8, 10, 14, var(--ft8-bg-alpha));
+  display: flex;
+  flex-direction: column;
+}
+.dxspot-filters {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  flex: none;
+}
+.dxspot-filters select,
+.dxspot-filters input {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  padding: 0.15rem 0.3rem;
+}
+.dxspot-filters input {
+  flex: 1;
+  min-width: 0;
+}
+.dxspot-cols,
+.dxspot-row {
+  display: flex;
+  gap: 0.5rem;
+}
+.dxspot-cols {
+  flex: none;
+  padding: 0.2rem 0.6rem 0.3rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.45);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.dxspot-log {
+  flex: 1;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+}
+.dxspot-row {
+  padding: 0.15rem 0.6rem;
+  cursor: pointer;
+}
+.dxspot-row:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.dxspot-col-time,
+.dxspot-cols .dxspot-col-time { flex: 0 0 56px; }
+.dxspot-col-freq,
+.dxspot-cols .dxspot-col-freq { flex: 0 0 68px; text-align: right; }
+.dxspot-col-dx,
+.dxspot-cols .dxspot-col-dx { flex: 0 0 72px; font-weight: 600; }
+.dxspot-col-country,
+.dxspot-cols .dxspot-col-country { flex: 0 0 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxspot-col-km,
+.dxspot-cols .dxspot-col-km { flex: 0 0 52px; text-align: right; color: rgba(255, 255, 255, 0.6); }
+.dxspot-col-mode,
+.dxspot-cols .dxspot-col-mode { flex: 0 0 48px; }
+.dxspot-col-comment,
+.dxspot-cols .dxspot-col-comment { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxspot-col-spotter,
+.dxspot-cols .dxspot-col-spotter { flex: 0 0 72px; color: rgba(255, 255, 255, 0.6); }
+.dxspot-settings {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.3rem 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  flex: none;
+  font-size: 0.72rem;
+}
+.dxspot-overlay-toggle {
+  margin-bottom: 0 !important;
+  flex: 0 0 auto;
+}
+.dxspot-age-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+}
+.dxspot-age-row input[type="range"] {
+  flex: 1;
 }
 
 /* Mobile: PROC button a bit higher (Nutzer-Wunsch, 2026-11-08). */

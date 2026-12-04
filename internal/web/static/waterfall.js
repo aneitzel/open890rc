@@ -1128,6 +1128,32 @@
     plate(hiMHz, displayWidthPx - padX, "right");
     overlayCtx.textAlign = "right";
     overlayCtx.fillText(hiMHz, displayWidthPx - padX, padY);
+
+    // DX cluster spots within the displayed span: a short tick plus the
+    // callsign, drawn in the same CSS-pixel space as the corner labels just
+    // above (hence inside this same save/scale block). Age-dimmed the same
+    // way as the DX spot window's own rows (opacity only, same formula).
+    if (dxOverlayActive && dxSpotsActive.length) {
+      const nowMs = Date.now();
+      overlayCtx.textAlign = "center";
+      overlayCtx.font = `500 ${cssPx}px "Helvetica Neue", Arial, system-ui, sans-serif`;
+      for (const sp of dxSpotsActive) {
+        const offsetHz = sp.freqHz - vfoHz;
+        if (Math.abs(offsetHz) > spanHz / 2) continue;
+        const cx = (0.5 + offsetHz / spanHz) * displayWidthPx;
+        const frac = Math.max(0, Math.min(1, (nowMs - sp.t) / dxSpotsMaxAgeMs));
+        overlayCtx.globalAlpha = 1 - frac * 0.75;
+        overlayCtx.strokeStyle = "#5dcaa5";
+        overlayCtx.fillStyle = "#5dcaa5";
+        overlayCtx.lineWidth = 1.5;
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(cx, padY);
+        overlayCtx.lineTo(cx, padY + cssPx * 0.8);
+        overlayCtx.stroke();
+        overlayCtx.fillText(sp.dxCall, cx, padY + cssPx * 0.9);
+      }
+      overlayCtx.globalAlpha = 1;
+    }
     overlayCtx.restore();
   }
 
@@ -1182,6 +1208,27 @@
     const v = offsetHz === null || offsetHz === undefined ? null : offsetHz;
     if (v === xitOffsetHz) return;
     xitOffsetHz = v;
+    drawOverlay();
+  };
+
+  // DX cluster spot markers (Nutzer-Wunsch 2026-12-04): small ticks at the
+  // top of the spectrum for spots currently within the displayed span, same
+  // frequency-to-pixel mapping as the RIT/XIT markers above (an offset from
+  // vfoHz, not an absolute frequency). app.js's dxRender() calls
+  // hamrcSetDXSpots with the already age/filter-matched list on every
+  // change; hamrcSetDXSpotOverlayActive toggles whether they're drawn at
+  // all (both the "DX spot" checkbox and the window's own "Im Spektrum
+  // anzeigen" checkbox must be on).
+  let dxSpotsActive = [];
+  let dxSpotsMaxAgeMs = 30 * 60000;
+  let dxOverlayActive = false;
+  window.hamrcSetDXSpots = function (list, maxAgeMs) {
+    dxSpotsActive = list || [];
+    if (maxAgeMs) dxSpotsMaxAgeMs = maxAgeMs;
+    drawOverlay();
+  };
+  window.hamrcSetDXSpotOverlayActive = function (active) {
+    dxOverlayActive = !!active;
     drawOverlay();
   };
 

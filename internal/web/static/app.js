@@ -1091,7 +1091,8 @@ const antCycle = makeCycleButton(
     { value: "1", label: "ANT 1" },
     { value: "2", label: "ANT 2" },
   ],
-  (ant) => send({ type: "setAnt", ant })
+  (ant) => send({ type: "setAnt", ant }),
+  () => false // a selection between two antennas, not an on/off toggle - neither state should light (Nutzer-Wunsch 2026-12-04)
 );
 
 // A single button that cycles through `states` in order on each click
@@ -5178,6 +5179,7 @@ function openConnectOverlay(tab) {
   ampPortInput.value = (lastState && ((lastState.ampBackend !== "rf2k" && lastState.ampPort) || lastState.ampSavedPort)) || "";
   setAmpStatus("", false);
   setRf2kStatus("", false);
+  setDxStatus("", false);
   loadSerialPorts();
   setConnectStatus("", false);
   connectOverlay.hidden = false;
@@ -7002,6 +7004,26 @@ function connect() {
       ft8Add(data);
       return;
     }
+    if (data.type === "dxClusterState") {
+      dxApplyClusterState(data);
+      return;
+    }
+    if (data.type === "dxClusterOk") {
+      setDxStatus(dxDisconnecting ? "getrennt" : "verbunden", false);
+      return;
+    }
+    if (data.type === "dxClusterError") {
+      setDxStatus(data.message, true);
+      return;
+    }
+    if (data.type === "dxSpotHistory") {
+      dxSpotHistory(data.list || []);
+      return;
+    }
+    if (data.type === "dxSpot") {
+      dxSpotAdd(data);
+      return;
+    }
     if (data.type === "clientConnected") {
       // another browser opened the page: short notice in the status line
       showClientInfo(
@@ -7771,6 +7793,365 @@ document.getElementById("ft8-settings-close").addEventListener("click", () => {
 });
 ft8SettingsOverlay.addEventListener("click", (e) => {
   if (e.target === ft8SettingsOverlay) ft8SettingsOverlay.hidden = true;
+});
+
+// ---- DX cluster spot feed (Nutzer-Wunsch 2026-12-04) ---------------------
+// One shared connection for the whole server (cmd/open890rc/main.go,
+// internal/dxcluster -- NOT verified against the real dxcluster.net, see
+// that package's own doc comment), configured in Server Settings' "DX" tab,
+// broadcast to every browser over the plain /ws (like chat, not a dedicated
+// hub -- see internal/web/dxspot.go). Same pill/draggable-panel chrome as
+// chat/FT8 above, but unlike FT8 its visibility is a pure per-browser
+// preference (the "DX spot" checkbox in the waterfall row): spots are always
+// received and buffered here regardless of whether the window/checkbox is
+// on, same as chat keeps logging while its own window is closed.
+const dxEl = document.getElementById("dxspot");
+const dxEnableCheckbox = document.getElementById("dxspot-enable-checkbox");
+const dxPill = document.getElementById("dxspot-pill");
+const dxPanel = document.getElementById("dxspot-panel");
+const dxLogEl = document.getElementById("dxspot-log");
+const dxCountEl = document.getElementById("dxspot-count");
+const dxBandFilter = document.getElementById("dxspot-band-filter");
+const dxModeFilter = document.getElementById("dxspot-mode-filter");
+const dxCallFilter = document.getElementById("dxspot-call-filter");
+const dxOverlayCheckbox = document.getElementById("dxspot-overlay-checkbox");
+const dxAgeSlider = document.getElementById("dxspot-age-slider");
+const dxAgeValueEl = document.getElementById("dxspot-age-value");
+const dxOpacitySlider = document.getElementById("dxspot-opacity-slider");
+const dxOpacityValueEl = document.getElementById("dxspot-opacity-value");
+const DX_POS_KEY = "open890rc.dxSpotPos";
+const DX_SIZE_KEY = "open890rc.dxSpotSize";
+const DX_ENABLE_KEY = "open890rc.dxSpotEnabled"; // default off (a new feature, unlike Smooth/Max Hold which default on)
+const DX_OVERLAY_KEY = "open890rc.dxSpotOverlay";
+const DX_AGE_KEY = "open890rc.dxSpotMaxAgeMin";
+const DX_OPACITY_KEY = "open890rc.dxSpotOpacity";
+let dxOpen = false;
+let dxSpots = []; // every spot received this session/from the backlog, newest first
+// Band dropdown values match cat.BandForFrequency's own names exactly (the
+// server already computes Band per spot, the browser only needs matching
+// option values to filter by equality) -- "GEN" for anything outside them.
+const DX_BANDS = ["1.8", "3.5", "7", "10", "14", "18", "21", "24", "28", "50", "GEN"];
+for (const b of DX_BANDS) {
+  const o = document.createElement("option");
+  o.value = b;
+  o.textContent = b === "GEN" ? "GEN" : `${b}m`;
+  dxBandFilter.appendChild(o);
+}
+dxBandFilter.insertBefore(new Option("Alle Bänder", ""), dxBandFilter.firstChild);
+dxBandFilter.value = "";
+// Same keyword list as internal/web/dxspot.go's dxModeKeywords, plus "?" for
+// the ones no keyword matched -- kept in sync by hand (small, rarely
+// touched list; not worth round-tripping from the server just for this).
+const DX_MODES = ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "PSK", "SSTV", "CW", "USB", "LSB", "SSB", "AM", "FM", "?"];
+for (const m of DX_MODES) {
+  const o = document.createElement("option");
+  o.value = m;
+  o.textContent = m === "?" ? "Unbekannt" : m;
+  dxModeFilter.appendChild(o);
+}
+dxModeFilter.insertBefore(new Option("Alle Modes", ""), dxModeFilter.firstChild);
+dxModeFilter.value = "";
+
+try {
+  dxEnableCheckbox.checked = localStorage.getItem(DX_ENABLE_KEY) === "1";
+} catch (e) {}
+try {
+  dxOverlayCheckbox.checked = localStorage.getItem(DX_OVERLAY_KEY) === "1";
+} catch (e) {}
+try {
+  const v = Number(localStorage.getItem(DX_AGE_KEY));
+  if (Number.isFinite(v) && v >= 5 && v <= 60) dxAgeSlider.value = v;
+} catch (e) {}
+let dxOpacityPct = 100;
+try {
+  const v = Number(localStorage.getItem(DX_OPACITY_KEY));
+  if (Number.isFinite(v) && v >= 20 && v <= 100) dxOpacityPct = v;
+} catch (e) {
+  // default (100%)
+}
+
+function dxApplyEnabled() {
+  dxEl.hidden = !dxEnableCheckbox.checked;
+  if (dxEnableCheckbox.checked) {
+    dxOpen = true;
+    dxApplyOpen();
+  }
+  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnableCheckbox.checked && dxOverlayCheckbox.checked);
+}
+dxEnableCheckbox.addEventListener("change", () => {
+  try {
+    localStorage.setItem(DX_ENABLE_KEY, dxEnableCheckbox.checked ? "1" : "0");
+  } catch (e) {}
+  dxApplyEnabled();
+});
+dxOverlayCheckbox.addEventListener("change", () => {
+  try {
+    localStorage.setItem(DX_OVERLAY_KEY, dxOverlayCheckbox.checked ? "1" : "0");
+  } catch (e) {}
+  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnableCheckbox.checked && dxOverlayCheckbox.checked);
+  dxRender();
+});
+function dxUpdateAgeLabel() {
+  dxAgeValueEl.textContent = `${dxAgeSlider.value} min`;
+}
+dxAgeSlider.addEventListener("input", () => {
+  dxUpdateAgeLabel();
+  try {
+    localStorage.setItem(DX_AGE_KEY, dxAgeSlider.value);
+  } catch (e) {}
+  dxRender();
+});
+dxUpdateAgeLabel();
+
+// Same "drive the panel background's own alpha, not the element's CSS opacity" approach as
+// ft8ApplyOpacity above (see its own comment for why) -- .dxspot-panel's background rule
+// already reads --ft8-bg-alpha (shared CSS variable name, harmless: each panel only ever sets
+// its own inline value, there is no cross-panel leakage).
+function dxApplyOpacity(pct) {
+  dxPanel.style.setProperty("--ft8-bg-alpha", pct / 100);
+  dxOpacityValueEl.textContent = `${pct}%`;
+}
+dxOpacitySlider.value = dxOpacityPct;
+dxApplyOpacity(dxOpacityPct);
+dxOpacitySlider.addEventListener("input", () => {
+  dxOpacityPct = Number(dxOpacitySlider.value);
+  dxApplyOpacity(dxOpacityPct);
+  try {
+    localStorage.setItem(DX_OPACITY_KEY, String(dxOpacityPct));
+  } catch (e) {
+    // the slider still works, just won't persist
+  }
+});
+
+function dxApplyOpen() {
+  dxPanel.hidden = !dxOpen;
+  dxPill.hidden = dxOpen;
+  if (dxOpen) dxClamp();
+}
+function dxClamp() {
+  const wrap = dxEl.parentElement;
+  if (!dxEl.style.left) return;
+  const maxX = Math.max(0, wrap.clientWidth - dxEl.offsetWidth);
+  const maxY = Math.max(0, wrap.clientHeight - dxEl.offsetHeight);
+  dxEl.style.left = `${Math.min(maxX, Math.max(0, parseFloat(dxEl.style.left)))}px`;
+  dxEl.style.top = `${Math.min(maxY, Math.max(0, parseFloat(dxEl.style.top)))}px`;
+}
+function dxPlace(x, y) {
+  dxEl.style.left = `${x}px`;
+  dxEl.style.top = `${y}px`;
+  dxEl.style.bottom = "auto";
+  dxEl.style.right = "auto";
+  dxClamp();
+}
+try {
+  const p = JSON.parse(localStorage.getItem(DX_POS_KEY) || "null");
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) dxPlace(p.x, p.y);
+} catch (e) {
+  // default position (CSS)
+}
+// Same drag-handle shape as chatDragHandle/ft8DragHandle above, not shared with either (see ft8DragHandle's own comment on why a third copy beats a parameterised helper here)
+function dxDragHandle(el, onClick) {
+  let sx = 0;
+  let sy = 0;
+  let ox = 0;
+  let oy = 0;
+  let moved = false;
+  let down = false;
+  el.addEventListener("pointerdown", (e) => {
+    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min")) return;
+    down = true;
+    moved = false;
+    sx = e.clientX;
+    sy = e.clientY;
+    const r = dxEl.getBoundingClientRect();
+    const w = dxEl.parentElement.getBoundingClientRect();
+    ox = r.left - w.left;
+    oy = r.top - w.top;
+    el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!down) return;
+    if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
+    moved = true;
+    dxPlace(ox + e.clientX - sx, oy + e.clientY - sy);
+  });
+  el.addEventListener("pointerup", () => {
+    if (!down) return;
+    down = false;
+    if (moved) {
+      try {
+        localStorage.setItem(DX_POS_KEY, JSON.stringify({ x: parseFloat(dxEl.style.left), y: parseFloat(dxEl.style.top) }));
+      } catch (e) {}
+    } else if (onClick) {
+      onClick();
+    }
+  });
+}
+dxDragHandle(dxPill, () => {
+  dxOpen = true;
+  dxApplyOpen();
+});
+dxDragHandle(document.getElementById("dxspot-head"), null);
+dxPill.addEventListener("click", (e) => {
+  if (e.detail !== 0) return; // real mouse clicks are handled by the drag handle above; this is Enter/Space on the focused pill
+  dxOpen = true;
+  dxApplyOpen();
+});
+document.getElementById("dxspot-min").addEventListener("click", () => {
+  dxOpen = false;
+  dxApplyOpen();
+});
+try {
+  const sz = JSON.parse(localStorage.getItem(DX_SIZE_KEY) || "null");
+  if (sz && Number.isFinite(sz.w) && Number.isFinite(sz.h)) {
+    dxPanel.style.width = `${sz.w}px`;
+    dxPanel.style.height = `${sz.h}px`;
+  }
+} catch (e) {
+  // default size (CSS)
+}
+let dxSizeTimer = 0;
+new ResizeObserver(() => {
+  if (dxPanel.hidden) return;
+  dxClamp();
+  clearTimeout(dxSizeTimer);
+  dxSizeTimer = setTimeout(() => {
+    if (!dxPanel.style.width && !dxPanel.style.height) return;
+    try {
+      localStorage.setItem(DX_SIZE_KEY, JSON.stringify({ w: dxPanel.offsetWidth, h: dxPanel.offsetHeight }));
+    } catch (e) {}
+  }, 300);
+}).observe(dxPanel);
+window.addEventListener("resize", dxClamp);
+dxApplyOpen();
+dxApplyEnabled();
+
+// Age-based colour, from fresh (full accent colour) to old (dimmed) over the
+// configured max-age window; spots past it are dropped entirely, not just
+// dimmed further (also keeps the list from growing without bound).
+function dxAgeFrac(tMs) {
+  const maxAgeMs = Number(dxAgeSlider.value) * 60000;
+  return Math.max(0, Math.min(1, (Date.now() - tMs) / maxAgeMs));
+}
+function dxRowMatchesFilters(sp) {
+  if (dxBandFilter.value && sp.band !== dxBandFilter.value) return false;
+  if (dxModeFilter.value && sp.mode !== dxModeFilter.value) return false;
+  const call = dxCallFilter.value.trim().toUpperCase();
+  if (call && !sp.dxCall.toUpperCase().includes(call) && !sp.spotter.toUpperCase().includes(call)) return false;
+  return true;
+}
+function dxFormatTime(tMs) {
+  return new Date(tMs).toISOString().slice(11, 19);
+}
+function dxFormatFreq(hz) {
+  return (hz / 1000).toFixed(1);
+}
+function dxRender() {
+  const maxAgeMs = Number(dxAgeSlider.value) * 60000;
+  const now = Date.now();
+  const visible = dxSpots.filter((sp) => now - sp.t <= maxAgeMs && dxRowMatchesFilters(sp));
+  dxCountEl.textContent = visible.length ? String(visible.length) : "";
+  dxLogEl.textContent = "";
+  for (const sp of visible) {
+    const row = document.createElement("div");
+    row.className = "dxspot-row";
+    row.style.opacity = String(1 - dxAgeFrac(sp.t) * 0.75); // never fully invisible while still shown at all
+    const cells = [
+      ["dxspot-col-time", dxFormatTime(sp.t)],
+      ["dxspot-col-freq", dxFormatFreq(sp.freqHz)],
+      ["dxspot-col-dx", sp.dxCall],
+      ["dxspot-col-country", sp.country || ""],
+      ["dxspot-col-km", sp.km ? `${sp.km} km` : ""],
+      ["dxspot-col-mode", sp.mode],
+      ["dxspot-col-comment", sp.comment],
+      ["dxspot-col-spotter", sp.spotter],
+    ];
+    for (const [cls, c] of cells) {
+      const span = document.createElement("span");
+      span.className = cls;
+      span.textContent = c;
+      row.appendChild(span);
+    }
+    row.addEventListener("click", () => window.hamrcTuneToFreq(sp.freqHz));
+    row.title = `${sp.dxCall} ${dxFormatFreq(sp.freqHz)} kHz - klicken zum Abstimmen`;
+    dxLogEl.appendChild(row);
+  }
+  if (window.hamrcSetDXSpots) window.hamrcSetDXSpots(visible, maxAgeMs);
+}
+for (const el of [dxBandFilter, dxModeFilter]) el.addEventListener("change", dxRender);
+dxCallFilter.addEventListener("input", dxRender);
+// Ages out (and re-colours) the list even with no new spot arriving, so an
+// open window doesn't show stale entries past the configured max age until
+// the next live spot happens to trigger a re-render.
+setInterval(dxRender, 15000);
+
+function dxSpotAdd(sp) {
+  dxSpots.unshift(sp);
+  if (dxSpots.length > 300) dxSpots.length = 300;
+  dxRender();
+}
+function dxSpotHistory(list) {
+  dxSpots = (list || []).slice().reverse(); // server sends oldest-first, the browser wants newest-first like a live feed
+  dxRender();
+}
+
+// Server Settings "DX" tab: one shared connection for the whole server (see
+// the section comment above) -- same connect/disconnect/auto-connect wiring
+// as the RF2K-S PA tab, minus the SPE/RF2K ack-routing ambiguity (DX cluster
+// has its own dedicated ack types, "dxClusterOk"/"dxClusterError").
+const dxHostInput = document.getElementById("dx-host");
+const dxPortInput = document.getElementById("dx-port");
+const dxCallsignInput = document.getElementById("dx-callsign");
+const dxPasswordInput = document.getElementById("dx-password");
+const dxAutoInput = document.getElementById("dx-auto");
+const dxStatusEl = document.getElementById("dx-status");
+const dxConnectButton = document.getElementById("dx-connect");
+let dxDisconnecting = false;
+let dxClusterConnected = false;
+let dxClusterHost = "";
+let dxClusterPort = 0;
+let dxClusterCallsign = "";
+let dxClusterAuto = false;
+function setDxStatus(text, isError) {
+  dxStatusEl.textContent = text;
+  dxStatusEl.classList.toggle("error", !!isError);
+}
+function dxApplyClusterState(data) {
+  dxClusterConnected = !!data.connected;
+  dxClusterHost = data.host || "";
+  dxClusterPort = data.port || 0;
+  dxClusterCallsign = data.callsign || "";
+  dxClusterAuto = !!data.auto;
+  dxConnectButton.textContent = dxClusterConnected ? "trennen" : "verbinden";
+  if (document.activeElement !== dxHostInput) dxHostInput.value = dxClusterHost;
+  if (document.activeElement !== dxPortInput) dxPortInput.value = dxClusterPort || "";
+  if (document.activeElement !== dxCallsignInput) dxCallsignInput.value = dxClusterCallsign;
+  dxAutoInput.checked = dxClusterAuto;
+  if (data.error) setDxStatus(data.error, true);
+}
+dxConnectButton.addEventListener("click", () => {
+  if (dxClusterConnected) {
+    dxDisconnecting = true;
+    setDxStatus("trenne …", false);
+    send({ type: "connectDxCluster", host: "", port: 0 });
+    return;
+  }
+  const host = dxHostInput.value.trim();
+  if (!host) {
+    setDxStatus("Host angeben.", true);
+    return;
+  }
+  const port = Math.max(1, Math.min(65535, Math.round(Number(dxPortInput.value) || 7300)));
+  const callsign = dxCallsignInput.value.trim();
+  dxDisconnecting = false;
+  setDxStatus("verbinde …", false);
+  send({ type: "connectDxCluster", host, port, user: callsign, pass: dxPasswordInput.value });
+});
+dxAutoInput.addEventListener("change", () => {
+  const host = dxHostInput.value.trim();
+  const port = Math.max(1, Math.min(65535, Math.round(Number(dxPortInput.value) || 7300)));
+  const callsign = dxCallsignInput.value.trim();
+  send({ type: "setDxClusterAuto", host, port, user: callsign, pass: dxPasswordInput.value, enabled: dxAutoInput.checked });
 });
 
 // ---- Access control ------------------------------------------------------

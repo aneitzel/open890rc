@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -26,14 +27,22 @@ var (
 	ctyPrefix map[string]string // prefix -> country
 	ctyExact  map[string]string // whole call sign ("=CALL" entries) -> country
 	ctyMaxLen int
+	ctyLatLon map[string]ctyPoint // country -> its cty.dat reference point (square-middle accuracy, see CountryLatLon)
 )
+
+// ctyPoint is one country's reference coordinate from cty.dat's header line, in standard
+// signed degrees (East/North positive) -- cty.dat itself stores longitude as degrees WEST
+// of Greenwich, the opposite sign convention, negated once here so callers never have to
+// remember that quirk.
+type ctyPoint struct{ Lat, Lon float64 }
 
 var ctyOverride = regexp.MustCompile(`[\(\[<\{~].*$`) // (CQ) [ITU] <lat/lon> {continent} ~time~ after a prefix
 
 // parseCty reads one cty.dat-formatted string into fresh lookup tables (used
 // both for the embedded default and for a freshly uploaded replacement).
-func parseCty(data string) (prefix, exact map[string]string, maxLen int) {
+func parseCty(data string) (prefix, exact map[string]string, maxLen int, latLon map[string]ctyPoint) {
 	prefix, exact = map[string]string{}, map[string]string{}
+	latLon = map[string]ctyPoint{}
 	var country string
 	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimRight(line, "\r")
@@ -41,8 +50,20 @@ func parseCty(data string) (prefix, exact map[string]string, maxLen int) {
 			continue
 		}
 		if line[0] != ' ' && line[0] != '\t' { // "Country: cq: itu: cont: lat: lon: tz: primary prefix:"
-			if i := strings.Index(line, ":"); i > 0 {
-				country = strings.TrimSpace(line[:i])
+			fields := strings.Split(line, ":")
+			if len(fields[0]) == 0 {
+				continue
+			}
+			country = strings.TrimSpace(fields[0])
+			// fields[4]/[5] are latitude/longitude when present; cty.dat gives
+			// longitude as degrees WEST of Greenwich, negated below to the usual
+			// East-positive convention (see ctyPoint's doc comment).
+			if len(fields) > 5 {
+				lat, latErr := strconv.ParseFloat(strings.TrimSpace(fields[4]), 64)
+				lon, lonErr := strconv.ParseFloat(strings.TrimSpace(fields[5]), 64)
+				if latErr == nil && lonErr == nil {
+					latLon[country] = ctyPoint{Lat: lat, Lon: -lon}
+				}
 			}
 			continue
 		}
@@ -84,7 +105,7 @@ func ensureCtyLoaded() {
 	if ctyLoaded { // lost a race to load it, the winner already did
 		return
 	}
-	ctyPrefix, ctyExact, ctyMaxLen = parseCty(ctyData)
+	ctyPrefix, ctyExact, ctyMaxLen, ctyLatLon = parseCty(ctyData)
 	ctyLoaded = true
 }
 
@@ -95,12 +116,12 @@ func ensureCtyLoaded() {
 // an error if the file looks empty/unusable (nothing is replaced in that
 // case).
 func ReloadCountryData(newData string) (int, error) {
-	prefix, exact, maxLen := parseCty(newData)
+	prefix, exact, maxLen, latLon := parseCty(newData)
 	if len(prefix) == 0 && len(exact) == 0 {
 		return 0, fmt.Errorf("no country entries found in the uploaded file")
 	}
 	ctyMu.Lock()
-	ctyPrefix, ctyExact, ctyMaxLen = prefix, exact, maxLen
+	ctyPrefix, ctyExact, ctyMaxLen, ctyLatLon = prefix, exact, maxLen, latLon
 	ctyLoaded = true
 	ctyMu.Unlock()
 	return len(prefix) + len(exact), nil
@@ -108,6 +129,10 @@ func ReloadCountryData(newData string) (int, error) {
 
 // Suffixes after a slash that say something about the operation, not about the country.
 var plainSuffix = map[string]bool{"P": true, "M": true, "MM": true, "AM": true, "QRP": true, "A": true, "B": true, "R": true, "LH": true, "T": true}
+
+// CallCountry is callCountry exported for callers outside this package (e.g. the DX cluster
+// spot feed's own country column, independent of the FT8 decoder's own use of callCountry).
+func CallCountry(call string) string { return callCountry(call) }
 
 // callCountry returns the country of a call sign ("" when unknown). For "PJ4/NA2AA" the shorter part in front of the slash is the
 // prefix that counts, for "DL1ABC/P" the suffix is ignored.
@@ -147,4 +172,20 @@ func callCountry(call string) string {
 		}
 	}
 	return ""
+}
+
+// CountryLatLon returns a call sign's DXCC country's reference point from
+// cty.dat (square-middle accuracy at best, a whole country at worst -- there
+// is no per-station location in this data, only a cty.dat used for distance
+// estimates must treat this as approximate). ok is false when the call sign's
+// country is unknown or the country has no coordinates in the loaded data.
+func CountryLatLon(call string) (lat, lon float64, ok bool) {
+	country := callCountry(call)
+	if country == "" {
+		return 0, 0, false
+	}
+	ctyMu.RLock()
+	defer ctyMu.RUnlock()
+	p, ok := ctyLatLon[country]
+	return p.Lat, p.Lon, ok
 }

@@ -147,6 +147,11 @@ type Controls struct {
 	// RF-KIT RF2K-S PA over its REST API. ConnectRF2K with host "" disconnects.
 	ConnectRF2K func(host string, port int) error
 	SetRF2KAuto func(host string, port int, enabled bool) error
+	// DX cluster spot feed (Server Settings, "DX" tab), one shared connection
+	// for the whole server, like the PA backends above. ConnectDXCluster with
+	// host "" disconnects.
+	ConnectDXCluster func(host string, port int, callsign, password string) error
+	SetDXClusterAuto func(host string, port int, callsign, password string, enabled bool) error
 	// Voice message memory ("TX Messages", desktop only). SetVoiceMsgOverlay
 	// turns the radio's Voice Message List display on/off (PB0) — everything
 	// else refuses while it's off — and, on open, queries all six channels.
@@ -257,6 +262,17 @@ type Server struct {
 	ft8Saved       *ft8SavedState     // frequency/mode from before the FT8 button, for ft8RestoreRadioMode; nil = nothing to restore
 	ft8LocatorSave func(string) error // persists the own-station locator (SetFT8LocatorStore), nil before it's wired
 	ft8CtySave     func([]byte) error // persists an uploaded country DB (SetFT8CtyStore), nil before it's wired
+
+	dxMu        sync.Mutex // dxspot.go: guards dxLog/dxSeq
+	dxLog       []dxSpotEntry
+	dxSeq       uint64
+	dxConnMu    sync.Mutex // guards the connection-state mirror below
+	dxConnected bool
+	dxHost      string
+	dxPort      int
+	dxCallsign  string
+	dxAuto      bool
+	dxLastErr   string
 }
 
 // clientIdleRestoreDelay is the grace period after the last /ws client
@@ -765,6 +781,23 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		if payload, marshalErr := json.Marshal(serverError{Type: ackType, Message: message}); marshalErr == nil {
 			errCh <- payload
 		}
+	case "connectDxCluster", "setDxClusterAuto":
+		if !adminOK {
+			log.Printf("web: %s ignored: client %s is no admin", msg.Type, remote)
+			return
+		}
+		if msg.Type == "connectDxCluster" {
+			err = s.controls.ConnectDXCluster(msg.Host, msg.Port, msg.User, msg.Pass)
+		} else {
+			err = s.controls.SetDXClusterAuto(msg.Host, msg.Port, msg.User, msg.Pass, msg.Enabled)
+		}
+		ackType, message := "dxClusterOk", ""
+		if err != nil {
+			ackType, message = "dxClusterError", err.Error()
+		}
+		if payload, marshalErr := json.Marshal(serverError{Type: ackType, Message: message}); marshalErr == nil {
+			errCh <- payload
+		}
 	case "voiceMsgOverlay":
 		err = s.controls.SetVoiceMsgOverlay(msg.Enabled)
 	case "voiceMsgControl":
@@ -1234,6 +1267,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	_ = conn.WriteMessage(websocket.TextMessage, s.chatHistoryPayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.ft8StatePayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.ft8HistoryPayload())
+	_ = conn.WriteMessage(websocket.TextMessage, s.dxClusterStatePayload())
+	_ = conn.WriteMessage(websocket.TextMessage, s.dxSpotHistoryPayload())
 
 	// errCh carries one-off messages meant for just this client (a failed
 	// "connect", right now) into the same writer loop below as the broadcast

@@ -25,6 +25,7 @@ import (
 	"open890rc/internal/audio"
 	"open890rc/internal/cat"
 	"open890rc/internal/config"
+	"open890rc/internal/dxcluster"
 	"open890rc/internal/hub"
 	"open890rc/internal/radio"
 	"open890rc/internal/rf2k"
@@ -3407,6 +3408,113 @@ func main() {
 		return nil
 	}
 
+	// DX cluster spot feed (Server Settings, "DX" tab, Nutzer-Wunsch
+	// 2026-12-04): one shared connection for the whole server, like the
+	// radio/PA connections above -- NOT verified against the real
+	// dxcluster.net (no network access while this was written; tested only
+	// against a throwaway fake server, see internal/dxcluster's tests). The
+	// connection/spot state is NOT part of state.State/Snapshot (unlike the
+	// radio/PA fields above) -- it has nothing to do with the radio, so it
+	// goes through its own srv.PushDXSpot/srv.SetDXClusterState channel
+	// instead (same reasoning as the FT8 decoder's separate ft8State/ft8
+	// messages), which is why the one-time auto-connect-at-startup call
+	// further below is deferred until after srv is actually assigned (unlike
+	// SPE/RF2K's auto-connect above, which only ever touches the already-
+	// created st/broadcastState and so has no such ordering requirement).
+	//
+	// Settings remembered across restarts (-config file, section
+	// "dxcluster"): host/port/callsign/password and the "auto connect" flag,
+	// same pattern as the SPE/RF2K sections above. The password is kept in
+	// plain text like the radio's own KNS password -- same file, same
+	// reasoning (a LAN tool's own config, not shared). Declared before
+	// connectDXCluster below since it reads dxCfg.Auto directly (Go requires
+	// a := variable to exist before use within the same function -- the
+	// exact ordering mistake documented elsewhere in this file for
+	// setAmpBackend, avoided here by declaring dxCfg first).
+	var dxCfg struct {
+		Host     string `json:"host"`
+		Port     int    `json:"port"`
+		Callsign string `json:"callsign"`
+		Password string `json:"password"`
+		Auto     bool   `json:"auto"`
+	}
+	if data, ok := cfgStore.Read("dxcluster"); ok {
+		json.Unmarshal(data, &dxCfg)
+	}
+	if dxCfg.Port == 0 {
+		dxCfg.Port = dxcluster.DefaultPort
+	}
+	saveDXCfg := func() {
+		data, _ := json.Marshal(dxCfg)
+		if err := cfgStore.Write("dxcluster", data); err != nil {
+			log.Printf("dxcluster: saving settings to %s failed: %v", *configFile, err)
+		}
+	}
+
+	var dxMu sync.Mutex
+	var dxConn *dxcluster.Conn
+	connectDXCluster := func(host string, port int, callsign, password string) error {
+		dxMu.Lock()
+		if dxConn != nil {
+			dxConn.Close()
+			dxConn = nil
+		}
+		dxMu.Unlock()
+		if host == "" {
+			srv.SetDXClusterState(false, "", 0, "", dxCfg.Auto, "")
+			log.Println("dxcluster: disconnected")
+			return nil
+		}
+		conn, err := dxcluster.Dial(dxcluster.Client{Host: host, Port: port, Callsign: callsign, Password: password}, func(sp dxcluster.Spot) {
+			srv.PushDXSpot(sp)
+		}, func() {
+			dxMu.Lock()
+			dxConn = nil
+			dxMu.Unlock()
+			srv.SetDXClusterState(false, host, port, callsign, dxCfg.Auto, "connection lost")
+			log.Println("dxcluster: connection lost")
+		})
+		if err != nil {
+			srv.SetDXClusterState(false, host, port, callsign, dxCfg.Auto, err.Error())
+			return err
+		}
+		dxMu.Lock()
+		dxConn = conn
+		dxMu.Unlock()
+		srv.SetDXClusterState(true, host, port, callsign, dxCfg.Auto, "")
+		log.Printf("dxcluster: connected to %s:%d", host, port)
+		return nil
+	}
+
+	userConnectDXCluster := func(host string, port int, callsign, password string) error {
+		err := connectDXCluster(host, port, callsign, password)
+		if err == nil {
+			dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Password = host, port, callsign, password
+			saveDXCfg()
+		}
+		return err
+	}
+	setDXClusterAuto := func(host string, port int, callsign, password string, enabled bool) error {
+		if host != "" {
+			dxCfg.Host = host
+		}
+		if port != 0 {
+			dxCfg.Port = port
+		}
+		if callsign != "" {
+			dxCfg.Callsign = callsign
+		}
+		if password != "" {
+			dxCfg.Password = password
+		}
+		dxCfg.Auto = enabled
+		saveDXCfg()
+		if dxConn == nil && enabled && dxCfg.Host != "" {
+			return connectDXCluster(dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Password)
+		}
+		return nil
+	}
+
 	startPort := *speAmpPort
 	if startPort == "" && ampCfg.Backend == "spe" && speCfg.Auto && speCfg.Port != "" {
 		if _, err := os.Stat(speCfg.Port); err == nil {
@@ -3435,6 +3543,8 @@ func main() {
 		SetAmpBackend:      setAmpBackend,
 		ConnectRF2K:        userConnectRF2K,
 		SetRF2KAuto:        setRF2KAuto,
+		ConnectDXCluster:   userConnectDXCluster,
+		SetDXClusterAuto:   setDXClusterAuto,
 		Connect:            connectFromUI,
 		SetKnsAuto:         setKnsAuto,
 		SetAutoOffMinutes:  setAutoOffMinutes,
@@ -4376,6 +4486,15 @@ func main() {
 			return os.WriteFile(ft8CtyFile, data, 0o644)
 		},
 	)
+	// DX cluster auto-connect, deferred until here (see the long comment at
+	// connectDXCluster's own declaration for why): srv.SetDXClusterState
+	// must exist before connectDXCluster can call it.
+	srv.SetDXClusterState(false, dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Auto, "")
+	if dxCfg.Auto && dxCfg.Host != "" {
+		if err := connectDXCluster(dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Password); err != nil {
+			log.Printf("dxcluster: auto-connecting to %s:%d failed: %v", dxCfg.Host, dxCfg.Port, err)
+		}
+	}
 
 	// Graceful shutdown on Ctrl-C/SIGTERM. Without this, killing the process
 	// (there was no signal handling at all before) leaves the OS to just
