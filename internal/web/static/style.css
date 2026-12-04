@@ -2725,29 +2725,35 @@ main [inert] {
   .ctrl-row-1 .btn-group:has(#ant-button) {
     order: 1;
   }
-  .ctrl-row-1 .btn-group:has(#pre-button) {
+  /* RX ANT (2026-12-04) sits right after ANT 1 in the DOM already, so it
+     only needed a slot between ANT 1 (1) and PRE (now 3) — every order
+     below it shifted up by one to make room. */
+  .ctrl-row-1 .btn-group:has(#rxant-button) {
     order: 2;
   }
-  .ctrl-row-1 .btn-group:has(#agc-button) {
+  .ctrl-row-1 .btn-group:has(#pre-button) {
     order: 3;
   }
-  .ctrl-row-1 .btn-group:has(#att-button) {
+  .ctrl-row-1 .btn-group:has(#agc-button) {
     order: 4;
   }
+  .ctrl-row-1 .btn-group:has(#att-button) {
+    order: 5;
+  }
   /* AT and TUNE always start a new line under ANT 1 (Nutzer-Wunsch 2026-10-11),
-     however wide the column is: a zero-height full-width flex item between ATT (4)
-     and AT (5) forces the line break. */
+     however wide the column is: a zero-height full-width flex item between ATT (5)
+     and AT (6) forces the line break. */
   .ctrl-row-1::after {
     content: "";
-    order: 4;
+    order: 5;
     flex: 0 0 100%;
     height: 0;
   }
   .ctrl-row-1 .btn-group:has(#at-button) {
-    order: 5;
+    order: 6;
   }
   .ctrl-row-1 .btn-group:has(#tune-button) {
-    order: 6;
+    order: 7;
   }
   /* NR/NB/BC stay where the merged row used to sit (PRE moved out to
      ctrl-row-1 above, desktop-only — see app.js). */

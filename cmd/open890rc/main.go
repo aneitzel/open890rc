@@ -3552,6 +3552,20 @@ func main() {
 				return cat.EncodeAntenna(a)
 			})
 		},
+		// RX ANT (Nutzer-Wunsch, 2026-12-04): the TS-890 has a dedicated
+		// receive-only antenna input, toggled as the 2nd field of the same
+		// "AN" command ANT 1/2 selection already uses (cat.Antenna.
+		// RXAntEnabled) — the protocol support for this already existed
+		// (ParseAntenna/EncodeAntenna), just never had its own UI control.
+		// Same "resend all four AN fields, only change the one we mean"
+		// pattern as SetAnt right above.
+		SetRXAnt: func(enabled bool) error {
+			return sendEncoded(func() (string, error) {
+				a := st.Antenna()
+				a.RXAntEnabled = enabled
+				return cat.EncodeAntenna(a)
+			})
+		},
 		SetPower: func(value int) error {
 			if _, ampOn := st.PowerAndAmp(); ampOn {
 				if max := int(ampMaxPowerW.Load()); value > max {

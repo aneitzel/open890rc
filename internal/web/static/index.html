@@ -303,6 +303,11 @@
         <div class="btn-group"><button type="button" id="tune-button" data-i18n-title title="TUNE starten (Taste &quot;T&quot;)">TUNE</button></div>
         <div class="btn-group"><button type="button" id="agc-button">AGC OFF</button></div>
         <div class="btn-group"><button type="button" id="ant-button" data-i18n-title title="Antenne umschalten (Taste &quot;N&quot;)">ANT 1</button></div>
+        <!-- Desktop only (Nutzer-Wunsch, 2026-12-04): the TS-890's dedicated
+             receive-only antenna input, a separate toggle from ANT 1/2 — see
+             cat.Antenna.RXAntEnabled, the 2nd field of the same "AN" command
+             ANT 1/2 selection already uses. -->
+        <div class="btn-group desktop-only-group"><button type="button" id="rxant-button" title="RX ANT ein/aus">RX ANT</button></div>
         <div class="btn-group"><button type="button" id="att-button">ATT OFF</button></div>
       </div>
       </div>

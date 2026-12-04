@@ -87,6 +87,7 @@ type Controls struct {
 	SetProc            func(enabled bool) error
 	SetProcType        func(hard bool) error
 	SetAnt             func(ant string) error
+	SetRXAnt           func(enabled bool) error
 	SetPower           func(value int) error
 	SetMicGain         func(value int) error
 	SetProcLevelIn     func(value int) error
@@ -661,6 +662,8 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		err = s.controls.SetProcType(msg.Enabled)
 	case "setAnt":
 		err = s.controls.SetAnt(msg.Ant)
+	case "setRxAnt":
+		err = s.controls.SetRXAnt(msg.Enabled)
 	case "setPower":
 		err = s.controls.SetPower(msg.Value)
 	case "setMicGain":

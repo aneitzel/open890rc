@@ -1295,6 +1295,20 @@ const attCycle = makeCycleButton(
   (value) => send({ type: "setATT", value })
 );
 
+// RX ANT (Nutzer-Wunsch, 2026-12-04): the TS-890's dedicated receive-only
+// antenna input, a simple on/off toggle — same "identical text both states,
+// only the lit state tells OFF/ON apart" convention as PROC (see its own
+// comment further down) rather than spelling out "RX ANT OFF"/"RX ANT ON".
+// Desktop only (see index.html's own comment on this button).
+const rxAntCycle = makeCycleButton(
+  "rxant-button",
+  [
+    { value: false, label: "RX ANT" },
+    { value: true, label: "RX ANT" },
+  ],
+  (enabled) => send({ type: "setRxAnt", enabled })
+);
+
 // Preamp: 0=off, 1, 2 ("PA" on the wire).
 const preCycle = makeCycleButton(
   "pre-button",
@@ -6708,6 +6722,7 @@ function applyState(state) {
   }
 
   antCycle.setCurrent(state.ant);
+  rxAntCycle.setCurrent(state.rxAnt);
   applyEqState(state);
   applyTxMonState(state);
   applyRitState(state);

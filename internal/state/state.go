@@ -419,6 +419,7 @@ type Snapshot struct {
 	ProcTypeHard         bool                  `json:"procTypeHard"`
 	ProcTypeKnown        bool                  `json:"procTypeKnown"`
 	Ant                  string                `json:"ant"`
+	RxAnt                bool                  `json:"rxAnt"`
 	Power                int                   `json:"power"`
 	MicGain              int                   `json:"micGain"`
 	ProcLevelIn          int                   `json:"procLevelIn"`
@@ -1308,6 +1309,7 @@ func (s *State) Snapshot() Snapshot {
 		ProcTypeHard:         s.procType,
 		ProcTypeKnown:        s.procTypeKnown,
 		Ant:                  ant,
+		RxAnt:                s.antenna.RXAntEnabled,
 		Power:                s.power,
 		MicGain:              s.micGain,
 		ProcLevelIn:          s.procLevels.Input,
