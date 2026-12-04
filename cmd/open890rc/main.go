@@ -27,6 +27,7 @@ import (
 	"open890rc/internal/config"
 	"open890rc/internal/hub"
 	"open890rc/internal/radio"
+	"open890rc/internal/rf2k"
 	"open890rc/internal/spe"
 	"open890rc/internal/state"
 	"open890rc/internal/web"
@@ -2958,6 +2959,104 @@ func main() {
 			return f(a)
 		}
 	}
+
+	// RF-KIT RF2K-S PA: an alternative PA backend to the SPE Expert above,
+	// talked to over its REST/LAN API (internal/rf2k) instead of a serial
+	// port. Only one backend is ever actually connected at a time -- which
+	// one is selected by ampBackend below (persisted, "spe" or "rf2k"); this
+	// manager only opens a connection when that choice is "rf2k". Protocol
+	// comes from the RFKIT API doc's own embedded OpenAPI schema (see
+	// internal/rf2k's package comment), not guessed, but NONE of this has
+	// been verified against real hardware -- the amplifier's own TX
+	// detection, warnings/alarms, antenna cycling and power-level cycling
+	// have no documented equivalent in that API and are therefore not
+	// wired up here; AmpPowerOn/AmpPowerOff/AmpCycleLevel/AmpCycleAntenna/
+	// AmpTune (below) stay SPE-only and simply report "PA not connected"
+	// while this backend is active, since currentAmp() keeps returning that
+	// error (the serial `amp` variable above stays nil).
+	var rf2kMu sync.Mutex
+	var rf2kClient *rf2k.Client
+	var rf2kStop chan struct{}
+	currentRF2K := func() (*rf2k.Client, error) {
+		rf2kMu.Lock()
+		defer rf2kMu.Unlock()
+		if rf2kClient == nil {
+			return nil, fmt.Errorf("RF2K-S not connected (no host set)")
+		}
+		return rf2kClient, nil
+	}
+	pollRF2K := func(c *rf2k.Client, stop <-chan struct{}) {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				mode, err := c.GetOperateMode()
+				if err != nil {
+					log.Printf("rf2k: poll failed: %v", err)
+					continue
+				}
+				pw, err := c.GetPower()
+				if err != nil {
+					log.Printf("rf2k: power poll failed: %v", err)
+					continue
+				}
+				info, _ := c.GetInfo()
+				st.SetAmpStatus(true, mode == rf2k.ModeOperate, false, "", "", "", info.Device, float64(pw.Forward.Value), pw.SWR.Value, "")
+				enforceAmpPower()
+				enforceLinearAmp()
+				enforceSWRProtection()
+				broadcastState()
+			}
+		}
+	}
+	connectRF2K := func(host string, port int) error {
+		rf2kMu.Lock()
+		if rf2kStop != nil {
+			close(rf2kStop)
+			rf2kStop = nil
+		}
+		rf2kClient = nil
+		rf2kMu.Unlock()
+		st.SetAmpPort("")
+		if host == "" {
+			broadcastState()
+			log.Println("rf2k: disconnected")
+			return nil
+		}
+		c := rf2k.New(host, port)
+		if _, err := c.GetInfo(); err != nil {
+			broadcastState()
+			return fmt.Errorf("rf2k: %w", err)
+		}
+		stop := make(chan struct{})
+		rf2kMu.Lock()
+		rf2kClient = c
+		rf2kStop = stop
+		rf2kMu.Unlock()
+		st.SetAmpPort(fmt.Sprintf("%s:%d", host, port))
+		broadcastState()
+		log.Printf("rf2k: connected to %s:%d", host, port)
+		go pollRF2K(c, stop)
+		return nil
+	}
+	ampToggleOper := func() error {
+		if c, err := currentRF2K(); err == nil {
+			mode, err := c.GetOperateMode()
+			if err != nil {
+				return err
+			}
+			next := rf2k.ModeOperate
+			if mode == rf2k.ModeOperate {
+				next = rf2k.ModeStandby
+			}
+			return c.SetOperateMode(next)
+		}
+		return ampDo((*spe.Amp).ToggleOperate)()
+	}
+
 	// PA TUNE: the amp's ATU needs an RF carrier. Press TUNE on the amp, switch
 	// the radio to CW at 10W, key it, and hold the carrier until the amp's
 	// front-panel TUNE LED (only visible in its RCU LCD frames) goes out again,
@@ -3199,8 +3298,117 @@ func main() {
 		}
 		return nil
 	}
+	// Which PA backend ("spe" or "rf2k") the settings UI drives (-config
+	// file, section "amp"); default to "spe" so existing users/configs are
+	// unaffected.
+	var ampCfg struct {
+		Backend string `json:"backend"`
+	}
+	if data, ok := cfgStore.Read("amp"); ok {
+		json.Unmarshal(data, &ampCfg)
+	}
+	if ampCfg.Backend != "rf2k" {
+		ampCfg.Backend = "spe"
+	}
+	saveAmpCfg := func() {
+		data, _ := json.Marshal(ampCfg)
+		if err := cfgStore.Write("amp", data); err != nil {
+			log.Printf("main: saving PA backend choice to %s failed: %v", *configFile, err)
+		}
+	}
+	st.SetAmpBackend(ampCfg.Backend)
+
+	// RF-KIT RF2K-S settings remembered across restarts (-config file,
+	// section "rf2k"): host/port and the "auto connect" flag, same pattern
+	// as the SPE "spe" section above.
+	var rf2kCfg struct {
+		Host string `json:"host"`
+		Port int    `json:"port"`
+		Auto bool   `json:"auto"`
+	}
+	if data, ok := cfgStore.Read("rf2k"); ok {
+		json.Unmarshal(data, &rf2kCfg)
+	}
+	if rf2kCfg.Port == 0 {
+		rf2kCfg.Port = rf2k.DefaultPort
+	}
+	saveRF2KCfg := func() {
+		st.SetRF2KConfig(rf2kCfg.Host, rf2kCfg.Port, rf2kCfg.Auto)
+		data, _ := json.Marshal(rf2kCfg)
+		if err := cfgStore.Write("rf2k", data); err != nil {
+			log.Printf("rf2k: saving settings to %s failed: %v", *configFile, err)
+		}
+	}
+	st.SetRF2KConfig(rf2kCfg.Host, rf2kCfg.Port, rf2kCfg.Auto)
+	userConnectRF2K := func(host string, port int) error {
+		err := connectRF2K(host, port)
+		if err == nil && (host != rf2kCfg.Host || port != rf2kCfg.Port) {
+			rf2kCfg.Host, rf2kCfg.Port = host, port
+			saveRF2KCfg()
+		}
+		return err
+	}
+	setRF2KAuto := func(host string, port int, enabled bool) error {
+		if host != "" {
+			rf2kCfg.Host = host
+		}
+		if port != 0 {
+			rf2kCfg.Port = port
+		}
+		rf2kCfg.Auto = enabled
+		saveRF2KCfg()
+		broadcastState()
+		if _, err := currentRF2K(); err != nil && enabled && rf2kCfg.Host != "" {
+			return connectRF2K(rf2kCfg.Host, rf2kCfg.Port)
+		}
+		return nil
+	}
+	if ampCfg.Backend == "rf2k" && rf2kCfg.Auto && rf2kCfg.Host != "" {
+		if err := connectRF2K(rf2kCfg.Host, rf2kCfg.Port); err != nil {
+			log.Printf("rf2k: connecting to %s:%d failed: %v", rf2kCfg.Host, rf2kCfg.Port, err)
+		}
+	}
+
+	setAmpBackend := func(backend string) error {
+		if backend != "spe" && backend != "rf2k" {
+			return fmt.Errorf("unknown PA backend %q", backend)
+		}
+		// Only one backend is ever meant to be actually connected at a time
+		// (ampPort/ampOn/etc. are shared between both) -- but switching this
+		// choice alone doesn't by itself disconnect whichever one is still
+		// physically open, so do that here. Found live (2026-12-04): without
+		// this, switching to "rf2k" while an SPE amp was still connected over
+		// serial left that real connection running but orphaned the moment
+		// any rf2k connect attempt cleared the shared ampPort field out from
+		// under it.
+		if backend == "rf2k" {
+			if err := connectAmp(""); err != nil {
+				log.Printf("main: closing SPE PA before switching to RF2K-S failed: %v", err)
+			}
+			if rf2kCfg.Auto && rf2kCfg.Host != "" {
+				if err := connectRF2K(rf2kCfg.Host, rf2kCfg.Port); err != nil {
+					log.Printf("rf2k: auto-connecting to %s:%d failed: %v", rf2kCfg.Host, rf2kCfg.Port, err)
+				}
+			}
+		} else {
+			if err := connectRF2K("", 0); err != nil {
+				log.Printf("main: closing RF2K-S before switching to SPE failed: %v", err)
+			}
+			if speCfg.Auto && speCfg.Port != "" {
+				if err := connectAmp(speCfg.Port); err != nil {
+					log.Printf("spe: auto-connecting to %s failed: %v", speCfg.Port, err)
+				}
+			}
+		}
+		ampCfg.Backend = backend
+		saveAmpCfg()
+		st.SetAmpBackend(backend)
+		broadcastState()
+		return nil
+	}
+
 	startPort := *speAmpPort
-	if startPort == "" && speCfg.Auto && speCfg.Port != "" {
+	if startPort == "" && ampCfg.Backend == "spe" && speCfg.Auto && speCfg.Port != "" {
 		if _, err := os.Stat(speCfg.Port); err == nil {
 			startPort = speCfg.Port
 		} else {
@@ -3220,10 +3428,13 @@ func main() {
 		SetAmpMaxPower:     setAmpMaxPower,
 		AmpPowerOn:         ampDo((*spe.Amp).PowerOn),
 		AmpPowerOff:        ampDo((*spe.Amp).PowerOff),
-		AmpToggleOper:      ampDo((*spe.Amp).ToggleOperate),
+		AmpToggleOper:      ampToggleOper,
 		AmpCycleLevel:      ampDo((*spe.Amp).CyclePowerLevel),
 		AmpCycleAntenna:    ampDo((*spe.Amp).CycleAntenna),
 		AmpTune:            paTune,
+		SetAmpBackend:      setAmpBackend,
+		ConnectRF2K:        userConnectRF2K,
+		SetRF2KAuto:        setRF2KAuto,
 		Connect:            connectFromUI,
 		SetKnsAuto:         setKnsAuto,
 		SetAutoOffMinutes:  setAutoOffMinutes,

@@ -639,18 +639,18 @@
       </label>
     </div>
     <div class="slider-pair" id="jitter-row">
-      <label>VoIP Jitter Buffer <span class="ctrl-max" id="jitter-value"></span>
-        <div class="level-slider" id="jitter-level-slider">
-          <div class="level-slider-track"></div>
-          <div class="level-slider-fill" id="jitter-fill"></div>
-          <input type="range" id="jitter-slider" min="0" max="3" step="1" value="1">
-        </div>
-      </label>
       <label data-i18n-title title="Lautstärke-Faktor der Server UDP Paket ans Radio">MIC PCM Scaling Faktor <span class="ctrl-max" id="tx-atten-value"></span>
         <div class="level-slider">
           <div class="level-slider-track"></div>
           <div class="level-slider-fill" id="tx-atten-fill"></div>
           <input type="range" id="tx-atten-slider" min="1" max="500" step="1" value="150">
+        </div>
+      </label>
+      <label>VoIP Jitter Buffer <span class="ctrl-max" id="jitter-value"></span>
+        <div class="level-slider" id="jitter-level-slider">
+          <div class="level-slider-track"></div>
+          <div class="level-slider-fill" id="jitter-fill"></div>
+          <input type="range" id="jitter-slider" min="0" max="3" step="1" value="1">
         </div>
       </label>
     </div>
@@ -677,6 +677,13 @@
       <pre class="debug-log" id="debug-log"></pre>
     </div>
     <div class="overlay-tabpanel" data-tab="pa" hidden>
+    <label class="field-pair amp-backend-pair">PA Modell
+      <select id="amp-backend-select">
+        <option value="spe">SPE Expert (1.3K/1.5K/2K-FA)</option>
+        <option value="rf2k">RF-KIT RF2K-S</option>
+      </select>
+    </label>
+    <div id="amp-spe-fields">
     <div class="field-pair check-pair amp-port-pair">
       <label>SPE Expert 1k5 COM port
         <input type="text" id="amp-port" list="amp-port-list" autocomplete="off" placeholder="/dev/cu.usbserial-1430">
@@ -690,6 +697,25 @@
     <div class="amp-actions">
       <button type="button" id="amp-connect">verbinden</button>
       <span class="overlay-status" id="amp-status"></span>
+    </div>
+    </div>
+    <div id="amp-rf2k-fields" hidden>
+    <div class="field-pair check-pair amp-port-pair">
+      <label>RF2K-S Host
+        <input type="text" id="rf2k-host" autocomplete="off" placeholder="192.168.1.50">
+      </label>
+      <label>Port
+        <input type="number" id="rf2k-port" min="1" max="65535" placeholder="8080">
+      </label>
+      <label class="overlay-checkbox" title="RF2K-S automatisch verbinden">
+        <input type="checkbox" id="rf2k-auto">
+        auto connect
+      </label>
+    </div>
+    <div class="amp-actions">
+      <button type="button" id="rf2k-connect">verbinden</button>
+      <span class="overlay-status" id="rf2k-status"></span>
+    </div>
     </div>
     <label class="amp-timeout-row" title="PA TimeOutTimer (Sicherheitsfeature falls TX mal hängt in Sek, 0 = AUS)">
       PA TX (TimeOutTimer):

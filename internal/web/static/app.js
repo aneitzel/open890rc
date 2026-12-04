@@ -4628,6 +4628,7 @@ async function loadSerialPorts() {
 // so the ack can be read correctly.
 let ampDisconnecting = false;
 ampConnectButton.addEventListener("click", () => {
+  ampAckTarget = "spe";
   if (lastState && lastState.ampPort) {
     ampDisconnecting = true;
     setAmpStatus("trenne …", false);
@@ -4668,7 +4669,65 @@ ampMaxPowerInput.addEventListener("change", () => {
 });
 const ampAutoInput = document.getElementById("amp-auto");
 ampAutoInput.addEventListener("change", () => {
+  ampAckTarget = "spe";
   send({ type: "setAmpAuto", serialPort: ampPortInput.value.trim(), enabled: ampAutoInput.checked });
+});
+
+// --- RF-KIT RF2K-S PA (alternative to the SPE Expert above, over its own
+// REST/LAN API instead of a serial port — see internal/rf2k) --------------
+const ampBackendSelect = document.getElementById("amp-backend-select");
+const ampSpeFields = document.getElementById("amp-spe-fields");
+const ampRf2kFields = document.getElementById("amp-rf2k-fields");
+const rf2kHostInput = document.getElementById("rf2k-host");
+const rf2kPortInput = document.getElementById("rf2k-port");
+const rf2kAutoInput = document.getElementById("rf2k-auto");
+const rf2kStatusEl = document.getElementById("rf2k-status");
+const rf2kConnectButton = document.getElementById("rf2k-connect");
+
+function setRf2kStatus(text, isError) {
+  rf2kStatusEl.textContent = text;
+  rf2kStatusEl.classList.toggle("error", !!isError);
+}
+
+function updateAmpBackendFields() {
+  const isRf2k = ampBackendSelect.value === "rf2k";
+  ampSpeFields.hidden = isRf2k;
+  ampRf2kFields.hidden = !isRf2k;
+}
+ampBackendSelect.addEventListener("change", () => {
+  updateAmpBackendFields();
+  send({ type: "setAmpBackend", backend: ampBackendSelect.value });
+});
+
+// Tracks which backend's connect/auto request is currently in flight, since
+// the server acks both with the same {type:"ampOk"/"ampError"} (see the
+// "ampDisconnecting" comment above for why that ambiguity already exists
+// for SPE's own connect-vs-disconnect) — read by the ampOk/ampError handler
+// to route the ack to the right status line/button.
+let ampAckTarget = "spe";
+let rf2kDisconnecting = false;
+rf2kConnectButton.addEventListener("click", () => {
+  ampAckTarget = "rf2k";
+  if (lastState && lastState.ampPort && lastState.ampBackend === "rf2k") {
+    rf2kDisconnecting = true;
+    setRf2kStatus("trenne …", false);
+    send({ type: "connectRf2k", host: "", port: 0 });
+    return;
+  }
+  const host = rf2kHostInput.value.trim();
+  if (!host) {
+    setRf2kStatus("Host angeben.", true);
+    return;
+  }
+  const port = Math.max(1, Math.min(65535, Math.round(Number(rf2kPortInput.value) || 8080)));
+  rf2kDisconnecting = false;
+  setRf2kStatus("verbinde …", false);
+  send({ type: "connectRf2k", host, port });
+});
+rf2kAutoInput.addEventListener("change", () => {
+  ampAckTarget = "rf2k";
+  const port = Math.max(1, Math.min(65535, Math.round(Number(rf2kPortInput.value) || 8080)));
+  send({ type: "setRf2kAuto", host: rf2kHostInput.value.trim(), port, enabled: rf2kAutoInput.checked });
 });
 
 // The PA row only exists while a serial port is open. The amp itself can be
@@ -4795,8 +4854,17 @@ function applyAmpState(state) {
   paRow.hidden = !present;
   // phone: without the PA row the page is shorter, the waterfall takes that room (style.css)
   document.querySelector("main").classList.toggle("pa-row-hidden", !present);
-  ampConnectButton.textContent = present ? "trennen" : "verbinden";
+  const presentRf2k = present && state.ampBackend === "rf2k";
+  ampConnectButton.textContent = present && !presentRf2k ? "trennen" : "verbinden";
+  rf2kConnectButton.textContent = presentRf2k ? "trennen" : "verbinden";
   ampAutoInput.checked = !!state.ampAuto;
+  if (document.activeElement !== ampBackendSelect) {
+    ampBackendSelect.value = state.ampBackend === "rf2k" ? "rf2k" : "spe";
+    updateAmpBackendFields();
+  }
+  if (document.activeElement !== rf2kHostInput) rf2kHostInput.value = state.rf2kHost || "";
+  if (document.activeElement !== rf2kPortInput) rf2kPortInput.value = state.rf2kPort || 8080;
+  rf2kAutoInput.checked = !!state.rf2kAuto;
   if (document.activeElement !== ampTxTimeoutInput) ampTxTimeoutInput.value = state.ampTxTimeout || 0;
   if (document.activeElement !== autoOffInput) autoOffInput.value = state.autoOffMinutes || 0;
   PA_MAX_POWER_W = state.ampMaxPowerW || 15;
@@ -5104,8 +5172,12 @@ function openConnectOverlay(tab) {
   connectAutoInput.checked = !!(lastState && lastState.knsAuto);
   connectMacInput.value = (lastState && lastState.knsMac) || "";
   updateConnectToggle(connected);
-  ampPortInput.value = (lastState && (lastState.ampPort || lastState.ampSavedPort)) || "";
+  // ampPort holds whichever backend is actually open (a serial device path
+  // for SPE, "host:port" for RF2K-S) -- only usable to prefill this SPE-only
+  // field while SPE is the active backend, else fall back to the saved port.
+  ampPortInput.value = (lastState && ((lastState.ampBackend !== "rf2k" && lastState.ampPort) || lastState.ampSavedPort)) || "";
   setAmpStatus("", false);
+  setRf2kStatus("", false);
   loadSerialPorts();
   setConnectStatus("", false);
   connectOverlay.hidden = false;
@@ -6858,7 +6930,8 @@ function connect() {
       return;
     }
     if (data.type === "ampError") {
-      setAmpStatus(data.message, true);
+      if (ampAckTarget === "rf2k") setRf2kStatus(data.message, true);
+      else setAmpStatus(data.message, true);
       return;
     }
     if (data.type === "txSwrAbort") {
@@ -6866,7 +6939,8 @@ function connect() {
       return;
     }
     if (data.type === "ampOk") {
-      setAmpStatus(ampDisconnecting ? "getrennt" : "verbunden", false);
+      if (ampAckTarget === "rf2k") setRf2kStatus(rf2kDisconnecting ? "getrennt" : "verbunden", false);
+      else setAmpStatus(ampDisconnecting ? "getrennt" : "verbunden", false);
       return;
     }
     if (data.type === "connectOk") {

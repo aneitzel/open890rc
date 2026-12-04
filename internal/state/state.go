@@ -132,6 +132,14 @@ type State struct {
 	ampSWR        float64
 	ampAntenna    string // PA's currently selected TX antenna, "1".."4", "" if unknown
 
+	// Which PA backend the settings UI should show/drive: "spe" (serial, the
+	// fields above) or "rf2k" (RF-KIT RF2K-S, REST over LAN, internal/rf2k).
+	// Only one backend is ever actually connected at a time.
+	ampBackend string
+	rf2kHost   string
+	rf2kPort   int
+	rf2kAuto   bool
+
 	// Voice message memory ("TX Messages" in the UI, desktop only — see
 	// cat/voicemsg.go). voiceMsgChannel/Op/Elapsed is PB1's own "what's
 	// currently happening" readback (0 channel = nothing active); the six
@@ -370,6 +378,21 @@ func (s *State) SetAmpStatus(on, operate, tx bool, level, warning, alarm, model 
 	s.ampAntenna = antenna
 }
 
+// SetAmpBackend records which PA backend ("spe" or "rf2k") the settings UI
+// should show/drive.
+func (s *State) SetAmpBackend(backend string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ampBackend = backend
+}
+
+// SetRF2KConfig records the remembered RF2K-S host/port and auto-connect flag.
+func (s *State) SetRF2KConfig(host string, port int, auto bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.rf2kHost, s.rf2kPort, s.rf2kAuto = host, port, auto
+}
+
 // Snapshot is the JSON shape sent to browser clients.
 type Snapshot struct {
 	RadioHost            string                `json:"radioHost"`
@@ -479,6 +502,10 @@ type Snapshot struct {
 	TxAttenTenths        int                   `json:"txAttenTenths"`
 	AmpTxTimeout         int                   `json:"ampTxTimeout"`
 	AmpMaxPowerW         int                   `json:"ampMaxPowerW"`
+	AmpBackend           string                `json:"ampBackend"`
+	RF2KHost             string                `json:"rf2kHost"`
+	RF2KPort             int                   `json:"rf2kPort"`
+	RF2KAuto             bool                  `json:"rf2kAuto"`
 	AmpOn                bool                  `json:"ampOn"`
 	AmpOperate           bool                  `json:"ampOperate"`
 	AmpTX                bool                  `json:"ampTX"`
@@ -1357,6 +1384,10 @@ func (s *State) Snapshot() Snapshot {
 		TxAttenTenths:        s.txAttenTenths,
 		AmpTxTimeout:         s.ampTxTimeout,
 		AmpMaxPowerW:         s.ampMaxPowerW,
+		AmpBackend:           s.ampBackend,
+		RF2KHost:             s.rf2kHost,
+		RF2KPort:             s.rf2kPort,
+		RF2KAuto:             s.rf2kAuto,
 		AmpOn:                s.ampOn,
 		AmpOperate:           s.ampOperate,
 		AmpTX:                s.ampTX,

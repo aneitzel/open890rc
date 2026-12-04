@@ -141,6 +141,12 @@ type Controls struct {
 	AmpCycleLevel   func() error
 	AmpCycleAntenna func() error
 	AmpTune         func() error
+	// Which PA backend the "pa" settings tab should drive -- "spe" (SPE
+	// Expert, serial, the above) or "rf2k" (RF-KIT RF2K-S, REST/LAN, below).
+	SetAmpBackend func(backend string) error
+	// RF-KIT RF2K-S PA over its REST API. ConnectRF2K with host "" disconnects.
+	ConnectRF2K func(host string, port int) error
+	SetRF2KAuto func(host string, port int, enabled bool) error
 	// Voice message memory ("TX Messages", desktop only). SetVoiceMsgOverlay
 	// turns the radio's Voice Message List display on/off (PB0) — everything
 	// else refuses while it's off — and, on open, queries all six channels.
@@ -406,6 +412,7 @@ type clientMessage struct {
 	Codec      string  `json:"codec"`   // audioCodec: "pcm"/"opus" while RX audio plays, "" once stopped
 	Channel    int     `json:"channel"` // voiceMsgControl/setVoiceMsgRepeat/setVoiceMsgName: 1-6
 	Name       string  `json:"name"`    // setVoiceMsgName: the new channel name, up to 30 characters
+	Backend    string  `json:"backend"` // setAmpBackend: "spe" or "rf2k"
 }
 
 // rxTrimTotal counts the browser-side RX audio buffer cuts reported by all
@@ -433,7 +440,7 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 	}
 
 	// PA commands only from clients that may see/use the PA (LAN, admins, PA flag)
-	if !paOK && (strings.HasPrefix(msg.Type, "amp") || msg.Type == "connectAmp" || msg.Type == "setAmpAuto" || msg.Type == "setAmpTxTimeout" || msg.Type == "setAmpMaxPower") {
+	if !paOK && (strings.HasPrefix(msg.Type, "amp") || msg.Type == "connectAmp" || msg.Type == "setAmpAuto" || msg.Type == "setAmpTxTimeout" || msg.Type == "setAmpMaxPower" || msg.Type == "setAmpBackend" || msg.Type == "connectRf2k" || msg.Type == "setRf2kAuto") {
 		log.Printf("web: %s ignored: client %s has no PA access", msg.Type, remote)
 		return
 	}
@@ -743,6 +750,21 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		err = s.controls.AmpCycleLevel()
 	case "ampCycleAntenna":
 		err = s.controls.AmpCycleAntenna()
+	case "setAmpBackend":
+		err = s.controls.SetAmpBackend(msg.Backend)
+	case "connectRf2k", "setRf2kAuto":
+		if msg.Type == "connectRf2k" {
+			err = s.controls.ConnectRF2K(msg.Host, msg.Port)
+		} else {
+			err = s.controls.SetRF2KAuto(msg.Host, msg.Port, msg.Enabled)
+		}
+		ackType, message := "ampOk", ""
+		if err != nil {
+			ackType, message = "ampError", err.Error()
+		}
+		if payload, marshalErr := json.Marshal(serverError{Type: ackType, Message: message}); marshalErr == nil {
+			errCh <- payload
+		}
 	case "voiceMsgOverlay":
 		err = s.controls.SetVoiceMsgOverlay(msg.Enabled)
 	case "voiceMsgControl":
