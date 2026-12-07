@@ -10,18 +10,31 @@ import (
 	"open890rc/internal/state"
 )
 
-func TestDXInferMode(t *testing.T) {
-	cases := []struct{ comment, want string }{
-		{"FT8 -10dB", "FT8"},
-		{"CQ FT8", "FT8"},
-		{"cw 599", "CW"},
-		{"PSK31 BPSK", "PSK31"},
-		{"calling CQ", "?"},
-		{"", "?"},
+func TestDXBandForFrequency(t *testing.T) {
+	cases := []struct {
+		hz   int
+		want string
+	}{
+		{136000, "2200m"},
+		{475000, "630m"},
+		{1900000, "160m"},
+		{3700000, "80m"},
+		{5350000, "60m"},
+		{7100000, "40m"},
+		{10125000, "30m"},
+		{14074000, "20m"},
+		{18100000, "17m"},
+		{21074000, "15m"},
+		{24915000, "12m"},
+		{28074000, "10m"},
+		{50313000, "6m"},
+		{70150000, "4m"},
+		{27000000, "GEN"}, // 11m CB, not an amateur band
+		{1000, "GEN"},
 	}
 	for _, tc := range cases {
-		if got := dxInferMode(tc.comment); got != tc.want {
-			t.Errorf("dxInferMode(%q) = %q, want %q", tc.comment, got, tc.want)
+		if got := dxBandForFrequency(tc.hz); got != tc.want {
+			t.Errorf("dxBandForFrequency(%d) = %q, want %q", tc.hz, got, tc.want)
 		}
 	}
 }
@@ -41,17 +54,16 @@ func TestPushDXSpotBroadcastsAndKeepsHistory(t *testing.T) {
 			Seq    uint64 `json:"seq"`
 			FreqHz int    `json:"freqHz"`
 			DXCall string `json:"dxCall"`
-			Mode   string `json:"mode"`
 			Band   string `json:"band"`
 		}
 		if err := json.Unmarshal(raw, &msg); err != nil {
 			t.Fatal(err)
 		}
-		if msg.Type != "dxSpot" || msg.FreqHz != 14_074_000 || msg.DXCall != "W1ABC" || msg.Mode != "FT8" {
+		if msg.Type != "dxSpot" || msg.FreqHz != 14_074_000 || msg.DXCall != "W1ABC" {
 			t.Fatalf("unexpected broadcast: %+v", msg)
 		}
-		if msg.Band != "14" {
-			t.Errorf("Band = %q, want 14", msg.Band)
+		if msg.Band != "20m" {
+			t.Errorf("Band = %q, want 20m", msg.Band)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("no broadcast received")

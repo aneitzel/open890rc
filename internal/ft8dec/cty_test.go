@@ -14,3 +14,14 @@ func TestCallCountry(t *testing.T) {
 		}
 	}
 }
+
+func TestCallContinent(t *testing.T) {
+	for _, c := range []struct{ call, want string }{
+		{"DL1ABC", "EU"}, {"K1ABC", "NA"}, {"JA1ABC", "AS"}, {"VE3ABC", "NA"}, {"PJ4/NA2AA", "SA"},
+		{"", ""}, {"<...>", ""},
+	} {
+		if got := CallContinent(c.call); got != c.want {
+			t.Errorf("CallContinent(%q) = %q, want %q", c.call, got, c.want)
+		}
+	}
+}

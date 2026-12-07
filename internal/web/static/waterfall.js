@@ -1250,6 +1250,84 @@
     drawOverlay();
   };
 
+  // Shared by the click handler (tune to the nearest spot) and the mousemove handler further
+  // below (tooltip for the nearest spot) -- same cx formula drawOverlay uses to draw the
+  // markers, both in CSS-pixel space off the same bounding rect, so a direct distance
+  // comparison against the pointer position is valid without any extra conversion.
+  function dxFindNearestMarker(clientX, rect) {
+    if (!dxOverlayActive || !dxSpotsActive.length || !vfoHz || !spanHz) return null;
+    const x = clientX - rect.left;
+    let best = null;
+    let bestDist = Infinity;
+    for (const sp of dxSpotsActive) {
+      const offsetHz = sp.freqHz - vfoHz;
+      if (Math.abs(offsetHz) > spanHz / 2) continue;
+      const cx = (0.5 + offsetHz / spanHz) * rect.width;
+      const dist = Math.abs(cx - x);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = sp;
+      }
+    }
+    return best && bestDist <= 10 ? best : null;
+  }
+  // "Die komplette Zeile des Clusters zu diesem Eintrag" (Nutzer-Wunsch 2026-12-06) -- the
+  // server only keeps the already-parsed fields, not the original raw cluster line text, so
+  // this reconstructs an equivalent single-line summary from them (classic "DX de ..." cluster
+  // line shape) rather than changing the backend just to retain the raw bytes too.
+  function dxSpotTooltipText(sp) {
+    const freqKHz = (sp.freqHz / 1000).toFixed(1);
+    // Same dxFormatTime() the spot table uses (Nutzer-Wunsch 2026-12-06: UTC/lokale Zeit
+    // umschaltbar) -- window.dxIsLocalTime() is a plain top-level function in app.js (loaded
+    // before this script), so it's reachable here without a module import. Only append "Z"
+    // when actually showing UTC; a local time has no such marker.
+    const useLocal = window.dxIsLocalTime && window.dxIsLocalTime();
+    const timeStr = (window.dxFormatTime ? window.dxFormatTime(sp.t) : new Date(sp.t).toISOString().slice(11, 19)) + (useLocal ? "" : "Z");
+    let line = `DX de ${sp.spotter}`;
+    if (sp.spotterCountry) line += ` (${sp.spotterCountry})`;
+    line += `: ${freqKHz} kHz ${sp.dxCall}`;
+    if (sp.country) line += ` (${sp.country})`;
+    if (sp.comment) line += ` ${sp.comment}`;
+    line += ` ${timeStr}`;
+    return line;
+  }
+  // Custom tooltip element instead of the native title attribute (Nutzer-Wunsch 2026-12-06:
+  // "ein einer Zeile anzeigen, nicht umbrechen und auch keine Zeitverzögerung beim hover") --
+  // the browser's own title tooltip has a fixed OS-level show delay and can wrap onto several
+  // lines, neither of which CSS/JS can override. This shows/moves instantly with the pointer.
+  // Single-line is now the default (CSS max-width + normal wrapping, not a hard nowrap) -- a
+  // follow-up Nutzer-Wunsch allows it to break onto a second line if it would otherwise not fit
+  // in the browser window, see .dxspot-tooltip's own comment in style.css.
+  const dxTooltipEl = document.getElementById("dxspot-tooltip");
+  // overlay's own `title` (the generic "Signal anklicken..." hint) must not pop up on top of our
+  // custom tooltip while one is shown (Nutzer-Report 2026-12-07) -- remembered once so it can be
+  // restored the moment the pointer leaves a spot marker again.
+  const overlayBaseTitle = overlay.title;
+  overlay.addEventListener("mousemove", (event) => {
+    if (!scopeEnabled) {
+      dxTooltipEl.hidden = true;
+      overlay.title = overlayBaseTitle;
+      return;
+    }
+    const rect = overlay.getBoundingClientRect();
+    const sp = dxFindNearestMarker(event.clientX, rect);
+    if (!sp) {
+      dxTooltipEl.hidden = true;
+      overlay.title = overlayBaseTitle;
+      return;
+    }
+    overlay.title = "";
+    dxTooltipEl.textContent = dxSpotTooltipText(sp);
+    const wrapRect = overlay.parentElement.getBoundingClientRect();
+    dxTooltipEl.style.left = `${event.clientX - wrapRect.left + 12}px`;
+    dxTooltipEl.style.top = `${event.clientY - wrapRect.top + 12}px`;
+    dxTooltipEl.hidden = false;
+  });
+  overlay.addEventListener("mouseleave", () => {
+    dxTooltipEl.hidden = true;
+    overlay.title = overlayBaseTitle;
+  });
+
   overlay.addEventListener("click", (event) => {
     // While off, the offHint element on top has pointer-events:none (so it
     // doesn't itself block anything) — this overlay's own listener still
@@ -1259,6 +1337,18 @@
     if (performance.now() < suppressClickUntil) return;
     if (!vfoHz || !spanHz || !window.hamrcTuneToFreq) return;
     const rect = overlay.getBoundingClientRect();
+    // DX cluster spot markers (Nutzer-Wunsch 2026-12-06: "Ein Eintrag im Spektrum soll
+    // anklickbar sein und auf den gemeldete Frequenz ... abstimmen") -- closest marker within a
+    // small tolerance wins over the generic click-to-tune-by-pixel below, since a spot's own
+    // exact frequency is more useful than whatever arbitrary 0.5 kHz step the click position
+    // happens to round to. (A DX cluster spot's mode used to also be set here, via a best-effort
+    // guess from the free-text comment -- removed 2026-12-06, Nutzer-Wunsch: that guess was
+    // unreliable and is gone from the feature entirely now.)
+    const nearest = dxFindNearestMarker(event.clientX, rect);
+    if (nearest) {
+      window.hamrcTuneToFreq(nearest.freqHz, true);
+      return;
+    }
     const fraction = (event.clientX - rect.left) / rect.width;
     const leftEdgeHz = vfoHz - spanHz / 2;
     // Rounded to the nearest 0.5kHz (Nutzer-Wunsch, 2026-09-29, revised from

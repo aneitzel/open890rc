@@ -1424,6 +1424,7 @@ const preCycle = makeCycleButton(
   const rxEqGroup = document.getElementById("rxeq-button")?.closest(".btn-group");
   const nchGroup = document.getElementById("nch-button")?.closest(".btn-group");
   const ft8Group = document.getElementById("ft8-button")?.closest(".btn-group");
+  const dxGroup = document.getElementById("dx-button")?.closest(".btn-group");
   const bcGroup = document.getElementById("bc-button")?.closest(".btn-group");
   const procGroup = document.getElementById("proc-button")?.closest(".btn-group");
   const procRow = document.querySelector(".mic-proc-row");
@@ -1432,13 +1433,14 @@ const preCycle = makeCycleButton(
   const extrasRow = document.getElementById("extras-row");
   const ctrlRow2 = document.querySelector(".ctrl-row-2");
   const nbButtons = document.getElementById("nb-buttons");
-  if (!txMsgGroup || !txMonGroup || !txEqGroup || !rxEqGroup || !nchGroup || !ft8Group || !bcGroup || !procGroup || !procRow || !extrasRow || !ctrlRow2 || !nbButtons) return;
+  if (!txMsgGroup || !txMonGroup || !txEqGroup || !rxEqGroup || !nchGroup || !ft8Group || !dxGroup || !bcGroup || !procGroup || !procRow || !extrasRow || !ctrlRow2 || !nbButtons) return;
   const desktopQuery = window.matchMedia("(min-width: 800px)");
   function apply() {
     if (desktopQuery.matches) {
       // order left to right: TX MSG, TX MON, RX EQ, TX EQ
       // PROC joins right of TX EQ (Nutzer-Wunsch 2026-11-01)
-      extrasRow.append(txMsgGroup, txMonGroup, rxEqGroup, txEqGroup, procGroup);
+      // DXCL (renamed from "DX") joins right of PROC (Nutzer-Wunsch 2026-12-07)
+      extrasRow.append(txMsgGroup, txMonGroup, rxEqGroup, txEqGroup, procGroup, dxGroup);
     } else {
       // Phone (Nutzer-Wunsch, 2026-10-14: "NB1, NB2, BC in mobilansicht
       // entfernen und dafür RX EQ, TX EQ hinzufügen"): NB1/NB2/BC stay in
@@ -7370,6 +7372,7 @@ const ft8Button = document.getElementById("ft8-button");
 const ft8Pill = document.getElementById("ft8-pill");
 const ft8Panel = document.getElementById("ft8-panel");
 const ft8LogEl = document.getElementById("ft8-log");
+const ft8ColsEl = document.getElementById("ft8-cols");
 const ft8CountEl = document.getElementById("ft8-count");
 const FT8_POS_KEY = "open890rc.ft8Pos";
 const FT8_SIZE_KEY = "open890rc.ft8Size";
@@ -7378,6 +7381,52 @@ let ft8Open = false;
 // What the log holds (the last 300 rows, same budget as the server's own
 // history): slot notes and decoded lines in the order they came.
 const ft8Rows = [];
+// Column model (Nutzer-Wunsch 2026-12-06: "das gleiche Verschieben der Spaltenanordnung wie in
+// DXspots zulassen" -- same drag-to-reorder approach as the DX spot window's own column model,
+// see its comment for the real header/data-order bug that motivated building it that way there
+// first). Header and every log line are both driven from the same ordered list below, so they
+// can't drift apart from each other.
+const FT8_COLUMNS = {
+  snr: { cls: "snr", label: "SNR", sortCol: "snr" },
+  hz: { cls: "hz", label: "Hz", sortCol: "hz" },
+  txt: { cls: "txt", label: "Nachricht" },
+  country: { cls: "country", label: "Land", sortCol: "country" },
+  km: { cls: "km", label: "km", sortCol: "km" },
+};
+const FT8_DEFAULT_COL_ORDER = ["snr", "hz", "txt", "country", "km"];
+const FT8_COL_ORDER_KEY = "open890rc.ft8ColOrder";
+let ft8ColOrder = FT8_DEFAULT_COL_ORDER.slice();
+try {
+  const saved = JSON.parse(localStorage.getItem(FT8_COL_ORDER_KEY) || "null");
+  if (Array.isArray(saved) && saved.length === FT8_DEFAULT_COL_ORDER.length && saved.every((id) => FT8_COLUMNS[id])) {
+    ft8ColOrder = saved;
+  }
+} catch (e) {
+  // default order
+}
+function ft8SaveColOrder() {
+  try {
+    localStorage.setItem(FT8_COL_ORDER_KEY, JSON.stringify(ft8ColOrder));
+  } catch (e) {
+    // order still works this session, just won't persist
+  }
+}
+function ft8CellText(id, l) {
+  switch (id) {
+    case "snr":
+      return String(l.snr);
+    case "hz":
+      return String(Math.round(l.hz));
+    case "txt":
+      return l.text;
+    case "country":
+      return l.country || "";
+    case "km":
+      return l.km ? `${l.km} km` : "";
+    default:
+      return "";
+  }
+}
 function ft8LineEl(l) {
   const d = document.createElement("div");
   d.className = "ft8-line" + (/^CQ\b/.test(l.text) ? " cq" : "");
@@ -7390,17 +7439,11 @@ function ft8LineEl(l) {
   // row had the widest digit count (SNR/Hz/Km are very different typical
   // widths), so neighbouring rows visibly didn't line up (Nutzer-Report,
   // 2026-11-30, screenshot).
-  const cells = [
-    [String(l.snr), "snr"],
-    [String(Math.round(l.hz)), "hz"],
-    [l.text, "txt"],
-    [l.country || "", "country"],
-    [l.km ? `${l.km} km` : "", "km"],
-  ];
-  for (const [t, cls] of cells) {
+  for (const id of ft8ColOrder) {
+    const meta = FT8_COLUMNS[id];
     const s = document.createElement("span");
-    s.className = cls;
-    s.textContent = t;
+    s.className = meta.cls;
+    s.textContent = ft8CellText(id, l);
     d.appendChild(s);
   }
   d.title = l.text + (l.country ? ` - ${l.country}` : "");
@@ -7468,33 +7511,12 @@ function ft8Render() {
     h.dataset.arrow = on ? (FT8_SORT[ft8Sort.col].first * ft8Sort.dir < 0 ? "▼" : "▲") : "";
   }
 }
-for (const h of document.querySelectorAll("#ft8-cols .sortable")) {
-  h.addEventListener("click", (e) => {
-    if (e.target.closest(".ft8-col-resize")) return; // a resize drag ended here, not a sort click
-    const col = h.dataset.col;
-    if (ft8Sort.col !== col) {
-      ft8Sort.col = col;
-      ft8Sort.dir = 1;
-    } else if (ft8Sort.dir === 1) {
-      ft8Sort.dir = -1;
-    } else {
-      ft8Sort.col = "";
-      ft8Sort.dir = 1;
-    }
-    ft8Render();
-  });
-}
-// Column widths (Nutzer-Wunsch, 2026-11-30: "Länderspalte breiter machen,
-// oder besser die Spaltenbreite anpassbar machen", then "zw Hz/Nachricht
-// fehlt ein Slider, geh alle Slider nochmal durch") - a drag handle at every
-// column boundary (see index.html's comment on #ft8-cols for which handle
-// controls which column) sets the column's own --ft8-w-<col> CSS variable
-// (style.css) on #ft8 itself, so both the header and every log line (which
-// share the same classes/vars) resize together. Persisted per browser, one
-// key per column. "snr" has no entry/handle: nothing sits to its left to
-// anchor one against (see the markup comment), same reason "km" (the last
-// column) has none either.
-const FT8_COL_W_MIN = { hz: 24, txt: 80, country: 50, km: 40 };
+// Column width (Nutzer-Wunsch, 2026-11-30, extended 2026-12-06 with a handle on SNR too: once
+// any column can be dragged to any position there is no fixed first/last column to exempt from
+// one any more) - a drag handle at every column's own right edge sets its own --ft8-w-<col> CSS
+// variable (style.css) on #ft8 itself, so both the header and every log line (sharing the same
+// classes/vars) resize together. Persisted per browser, one key per column.
+const FT8_COL_W_MIN = { snr: 28, hz: 24, txt: 80, country: 50, km: 40 };
 const FT8_COL_W_MAX = 320;
 function ft8ColWidthKey(col) {
   return `open890rc.ft8ColW.${col}`;
@@ -7510,51 +7532,115 @@ for (const col of Object.keys(FT8_COL_W_MIN)) {
     // default width (style.css)
   }
 }
-for (const handle of document.querySelectorAll(".ft8-col-resize")) {
-  const col = handle.dataset.resize;
-  // Classic convention (Nutzer-Wunsch, 2026-11-30, settled after trying the
-  // opposite first): the handle lives inside the column it resizes itself,
-  // at that column's own right edge - handle.dataset.resize always equals
-  // the class of handle.parentElement here, but looked up independently
-  // (not via parentElement) anyway so this keeps working if that ever
-  // changes again.
-  // Every resizable column's header span already carries a class matching
-  // its own name (snr/hz/txt/country/km) - using that instead of data-col
-  // (which "txt" never had, since it isn't sortable) means a lookup like
-  // this can't silently fail to find a target again the way it did for the
-  // Hz->Nachricht handle (Nutzer-Report, 2026-11-30: dragging it always
-  // snapped straight to the minimum width, 80px, regardless of drag
-  // distance - target was null, so startWidth silently stayed 0).
-  const target = document.querySelector(`#ft8-cols .${col}`);
-  let startX = 0;
-  let startWidth = 0;
-  let dragging = false;
-  handle.addEventListener("pointerdown", (e) => {
-    e.stopPropagation(); // must not also start a header drag/sort click
-    dragging = true;
-    handle.classList.add("dragging");
-    startX = e.clientX;
-    startWidth = target.getBoundingClientRect().width;
-    handle.setPointerCapture(e.pointerId);
-  });
-  handle.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    const w = Math.max(FT8_COL_W_MIN[col], Math.min(FT8_COL_W_MAX, Math.round(startWidth + (e.clientX - startX))));
-    ft8ApplyColWidth(col, w);
-  });
-  handle.addEventListener("pointerup", (e) => {
-    if (!dragging) return;
-    dragging = false;
-    handle.classList.remove("dragging");
-    const w = getComputedStyle(target).width;
-    try {
-      localStorage.setItem(ft8ColWidthKey(col), String(parseFloat(w)));
-    } catch (err) {
-      // the drag still worked, just won't persist
-    }
-  });
-  handle.addEventListener("click", (e) => e.stopPropagation()); // never bubble to the sort click
+// Builds (or rebuilds, after a drag-reorder) the header row from FT8_COLUMNS/ft8ColOrder.
+// ft8LineEl above reads the same ft8ColOrder for its cells, so header and data can't drift
+// apart from each other.
+function ft8BuildHeader() {
+  ft8ColsEl.textContent = "";
+  for (const id of ft8ColOrder) {
+    const meta = FT8_COLUMNS[id];
+    const h = document.createElement("span");
+    h.className = meta.cls + (meta.sortCol ? " sortable" : "");
+    h.dataset.colId = id;
+    if (meta.sortCol) h.dataset.col = meta.sortCol;
+    h.draggable = true;
+    const label = document.createElement("span");
+    label.className = "ft8-col-label";
+    label.textContent = meta.label;
+    h.appendChild(label);
+    const handle = document.createElement("span");
+    handle.className = "ft8-col-resize";
+    handle.draggable = false;
+    h.appendChild(handle);
+    h.addEventListener("click", (e) => {
+      if (e.target.closest(".ft8-col-resize")) return; // a resize drag ended here, not a sort click
+      if (!meta.sortCol) return;
+      if (ft8Sort.col !== meta.sortCol) {
+        ft8Sort.col = meta.sortCol;
+        ft8Sort.dir = 1;
+      } else if (ft8Sort.dir === 1) {
+        ft8Sort.dir = -1;
+      } else {
+        ft8Sort.col = "";
+        ft8Sort.dir = 1;
+      }
+      ft8Render();
+    });
+    // Drag-to-reorder (Nutzer-Wunsch 2026-12-06: "das gleiche Verschieben der
+    // Spaltenanordnung wie in DXspots zulassen") - same native HTML5 drag-and-drop as the DX
+    // spot window's own header (see dxBuildHeader's own comment for why that approach was
+    // picked). handle.draggable=false alone isn't reliable in every browser once it sits
+    // inside a draggable=true ancestor (Nutzer-Report 2026-12-06/07: dragging the resize handle
+    // still reordered instead of resizing). Checking e.target.closest(".ft8-col-resize") doesn't
+    // catch it either -- a dragstart event's target is the dragged node the browser picked (the
+    // header span h itself), never the handle the pointer actually went down on. Fix: check the
+    // `resizing` flag below instead, which pointerdown on the handle already set (always
+    // strictly before dragstart can fire, since native drag-start detection needs a few pixels
+    // of mousemove past the initial mousedown).
+    h.addEventListener("dragstart", (e) => {
+      if (resizing) {
+        e.preventDefault();
+        return;
+      }
+      e.dataTransfer.setData("text/plain", id);
+      e.dataTransfer.effectAllowed = "move";
+      h.classList.add("dx-col-dragging");
+    });
+    h.addEventListener("dragend", () => h.classList.remove("dx-col-dragging"));
+    h.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      h.classList.add("dx-col-dragover");
+    });
+    h.addEventListener("dragleave", () => h.classList.remove("dx-col-dragover"));
+    h.addEventListener("drop", (e) => {
+      e.preventDefault();
+      h.classList.remove("dx-col-dragover");
+      const fromId = e.dataTransfer.getData("text/plain");
+      if (!fromId || fromId === id || !FT8_COLUMNS[fromId]) return;
+      const from = ft8ColOrder.indexOf(fromId);
+      const to = ft8ColOrder.indexOf(id);
+      if (from < 0 || to < 0) return;
+      ft8ColOrder.splice(from, 1);
+      ft8ColOrder.splice(to, 0, fromId);
+      ft8SaveColOrder();
+      ft8BuildHeader();
+      ft8Render();
+    });
+    ft8ColsEl.appendChild(h);
+    // Classic convention (Nutzer-Wunsch, 2026-11-30, settled after trying the opposite first):
+    // the handle lives inside the column it resizes itself, at that column's own right edge.
+    let startX = 0;
+    let startWidth = 0;
+    let resizing = false;
+    handle.addEventListener("pointerdown", (e) => {
+      e.stopPropagation(); // must not also start a header drag/sort click
+      resizing = true;
+      handle.classList.add("dragging");
+      startX = e.clientX;
+      startWidth = h.getBoundingClientRect().width;
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (!resizing) return;
+      const w = Math.max(FT8_COL_W_MIN[id], Math.min(FT8_COL_W_MAX, Math.round(startWidth + (e.clientX - startX))));
+      ft8ApplyColWidth(id, w);
+    });
+    handle.addEventListener("pointerup", (e) => {
+      if (!resizing) return;
+      resizing = false;
+      handle.classList.remove("dragging");
+      handle.releasePointerCapture(e.pointerId);
+      try {
+        localStorage.setItem(ft8ColWidthKey(id), String(Math.round(h.getBoundingClientRect().width)));
+      } catch (err) {
+        // the resize still worked, just won't persist
+      }
+    });
+    handle.addEventListener("click", (e) => e.stopPropagation()); // never bubble to the sort click
+  }
 }
+ft8BuildHeader();
 // Shared by ft8Add (one live slot) and ft8History (every slot decoded so far,
 // for a browser that joins later) - render only once per call from the
 // latter, not once per slot.
@@ -7795,69 +7881,124 @@ ft8SettingsOverlay.addEventListener("click", (e) => {
   if (e.target === ft8SettingsOverlay) ft8SettingsOverlay.hidden = true;
 });
 
-// ---- DX cluster spot feed (Nutzer-Wunsch 2026-12-04) ---------------------
+// ---- DX cluster spot feed (Nutzer-Wunsch 2026-12-04, redesigned 2026-12-06) -----------
 // One shared connection for the whole server (cmd/open890rc/main.go,
 // internal/dxcluster -- NOT verified against the real dxcluster.net, see
-// that package's own doc comment), configured in Server Settings' "DX" tab,
-// broadcast to every browser over the plain /ws (like chat, not a dedicated
-// hub -- see internal/web/dxspot.go). Same pill/draggable-panel chrome as
-// chat/FT8 above, but unlike FT8 its visibility is a pure per-browser
-// preference (the "DX spot" checkbox in the waterfall row): spots are always
-// received and buffered here regardless of whether the window/checkbox is
-// on, same as chat keeps logging while its own window is closed.
+// that package's own doc comment), configured via a long press on the DX
+// button (not a Server Settings tab any more), broadcast to every browser
+// over the plain /ws (like chat, not a dedicated hub -- see
+// internal/web/dxspot.go). Same pill/draggable-panel chrome as chat/FT8
+// above. Visibility is a pure per-browser preference (the DX button, short
+// press): spots are always received and buffered here regardless of whether
+// the window/button is on, same as chat keeps logging while its own window
+// is closed.
 const dxEl = document.getElementById("dxspot");
-const dxEnableCheckbox = document.getElementById("dxspot-enable-checkbox");
+const dxButton = document.getElementById("dx-button");
 const dxPill = document.getElementById("dxspot-pill");
 const dxPanel = document.getElementById("dxspot-panel");
 const dxLogEl = document.getElementById("dxspot-log");
+const dxColsEl = document.getElementById("dxspot-cols");
 const dxCountEl = document.getElementById("dxspot-count");
-const dxBandFilter = document.getElementById("dxspot-band-filter");
-const dxModeFilter = document.getElementById("dxspot-mode-filter");
+const dxBandChecksEl = document.getElementById("dxspot-band-checks");
+const dxContinentChecksEl = document.getElementById("dxspot-continent-checks");
 const dxCallFilter = document.getElementById("dxspot-call-filter");
 const dxOverlayCheckbox = document.getElementById("dxspot-overlay-checkbox");
 const dxAgeSlider = document.getElementById("dxspot-age-slider");
 const dxAgeValueEl = document.getElementById("dxspot-age-value");
 const dxOpacitySlider = document.getElementById("dxspot-opacity-slider");
 const dxOpacityValueEl = document.getElementById("dxspot-opacity-value");
+const dxSettingsOverlay = document.getElementById("dxcluster-settings-overlay");
+const dxLocalTimeCheckbox = document.getElementById("dxspot-local-time");
 const DX_POS_KEY = "open890rc.dxSpotPos";
 const DX_SIZE_KEY = "open890rc.dxSpotSize";
 const DX_ENABLE_KEY = "open890rc.dxSpotEnabled"; // default off (a new feature, unlike Smooth/Max Hold which default on)
 const DX_OVERLAY_KEY = "open890rc.dxSpotOverlay";
 const DX_AGE_KEY = "open890rc.dxSpotMaxAgeMin";
 const DX_OPACITY_KEY = "open890rc.dxSpotOpacity";
+const DX_BAND_FILTER_KEY = "open890rc.dxSpotBands";
+const DX_CONTINENT_FILTER_KEY = "open890rc.dxSpotContinents";
+const DX_LOCAL_TIME_KEY = "open890rc.dxSpotLocalTime"; // default off: cluster times are UTC, shown as-is unless the user opts in
 let dxOpen = false;
 let dxSpots = []; // every spot received this session/from the backlog, newest first
-// Band dropdown values match cat.BandForFrequency's own names exactly (the
-// server already computes Band per spot, the browser only needs matching
-// option values to filter by equality) -- "GEN" for anything outside them.
-const DX_BANDS = ["1.8", "3.5", "7", "10", "14", "18", "21", "24", "28", "50", "GEN"];
-for (const b of DX_BANDS) {
-  const o = document.createElement("option");
-  o.value = b;
-  o.textContent = b === "GEN" ? "GEN" : `${b}m`;
-  dxBandFilter.appendChild(o);
+// Mirrors internal/web/dxspot.go's dxBands by hand (small, rarely touched list, not worth
+// round-tripping from the server) -- the full amateur allocation 137 kHz-70 MHz, NOT
+// cat.BandForFrequency's narrower 1.8-50 MHz table (that one is for the radio's own current
+// band label, a different field from a DX spot's band -- see dxBandForFrequency's own
+// comment server-side).
+// 2200m/630m dropped (Nutzer-Wunsch 2026-12-07: "ab 160m, die Bänder darunter raus") -- these
+// are real amateur LF/MF allocations server-side (dxBandForFrequency still classifies spots
+// into them), just no longer offered as a filter choice or ever shown here.
+const DX_BANDS = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m", "4m", "GEN"];
+// Build the band checkboxes once; a Set of the currently checked values is kept, persisted
+// once the user actually changes anything -- an untouched browser shows everything, same
+// convention as the age/opacity sliders' own localStorage keys).
+function dxBuildCheckGroup(container, values, labelFor, storageKey) {
+  let checked;
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+    checked = Array.isArray(saved) ? new Set(saved) : new Set(values);
+  } catch (e) {
+    checked = new Set(values);
+  }
+  const boxes = [];
+  for (const v of values) {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = checked.has(v);
+    box.addEventListener("change", () => {
+      if (box.checked) checked.add(v);
+      else checked.delete(v);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify([...checked]));
+      } catch (e) {}
+      dxRender();
+    });
+    label.appendChild(box);
+    label.appendChild(document.createTextNode(labelFor(v)));
+    container.appendChild(label);
+    boxes.push(box);
+  }
+  return { checked, boxes };
 }
-dxBandFilter.insertBefore(new Option("Alle Bänder", ""), dxBandFilter.firstChild);
-dxBandFilter.value = "";
-// Same keyword list as internal/web/dxspot.go's dxModeKeywords, plus "?" for
-// the ones no keyword matched -- kept in sync by hand (small, rarely
-// touched list; not worth round-tripping from the server just for this).
-const DX_MODES = ["FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "PSK", "SSTV", "CW", "USB", "LSB", "SSB", "AM", "FM", "?"];
-for (const m of DX_MODES) {
-  const o = document.createElement("option");
-  o.value = m;
-  o.textContent = m === "?" ? "Unbekannt" : m;
-  dxModeFilter.appendChild(o);
-}
-dxModeFilter.insertBefore(new Option("Alle Modes", ""), dxModeFilter.firstChild);
-dxModeFilter.value = "";
+const dxBandChecked = dxBuildCheckGroup(dxBandChecksEl, DX_BANDS, (b) => b, DX_BAND_FILTER_KEY).checked;
+// Continent filter (Nutzer-Wunsch 2026-12-07), matching the DX call's own continent (sp.continent,
+// ft8dec.CallContinent server-side) -- NOT the spotter's. "?" is the catch-all for spots whose
+// DX call's country/continent is unknown (own callsign DB prefix not found), same idea as the
+// band filter's "GEN" catch-all; labelled "Unbekannt" (already an existing i18n dict key).
+const DX_CONTINENTS = ["EU", "NA", "SA", "AS", "OC", "AF", "AN", "?"];
+const dxContinentChecked = dxBuildCheckGroup(dxContinentChecksEl, DX_CONTINENTS, (c) => (c === "?" ? "Unbekannt" : c), DX_CONTINENT_FILTER_KEY).checked;
 
 try {
-  dxEnableCheckbox.checked = localStorage.getItem(DX_ENABLE_KEY) === "1";
+  const v = localStorage.getItem(DX_ENABLE_KEY) === "1";
+  if (v) {
+    dxOpen = true;
+  }
 } catch (e) {}
 try {
   dxOverlayCheckbox.checked = localStorage.getItem(DX_OVERLAY_KEY) === "1";
 } catch (e) {}
+// UTC-auf-lokale-Zeit (Nutzer-Wunsch 2026-12-06, Default auf an geändert 2026-12-07): cluster
+// spot times are UTC; this just controls how dxFormatTime() renders them, nothing server-side
+// changes. dxIsLocalTime() is a plain top-level function (not let/const), so it also reaches
+// window for waterfall.js's tooltip, which needs the same choice to match the table. Default on
+// for a browser that never touched this setting -- only an explicitly saved "0" turns it off,
+// same convention as e.g. the RX clock-compensation/mic-limiter checkboxes elsewhere.
+let dxLocalTime = true;
+try {
+  if (localStorage.getItem(DX_LOCAL_TIME_KEY) === "0") dxLocalTime = false;
+} catch (e) {}
+dxLocalTimeCheckbox.checked = dxLocalTime;
+function dxIsLocalTime() {
+  return dxLocalTime;
+}
+dxLocalTimeCheckbox.addEventListener("change", () => {
+  dxLocalTime = dxLocalTimeCheckbox.checked;
+  try {
+    localStorage.setItem(DX_LOCAL_TIME_KEY, dxLocalTime ? "1" : "0");
+  } catch (e) {}
+  dxRender();
+});
 try {
   const v = Number(localStorage.getItem(DX_AGE_KEY));
   if (Number.isFinite(v) && v >= 5 && v <= 60) dxAgeSlider.value = v;
@@ -7870,17 +8011,27 @@ try {
   // default (100%)
 }
 
+// DX button: short press toggles the whole feature (window + feed visibility) on/off for
+// this browser, same idea the old "DX spot" waterfall checkbox had, just as its own button
+// now (Nutzer-Wunsch 2026-12-06, mirrors FT8's own button). Long press opens settings, wired
+// further below near openDxSettings/onLongPress(dxButton, ...).
+let dxEnabled = false;
 function dxApplyEnabled() {
-  dxEl.hidden = !dxEnableCheckbox.checked;
-  if (dxEnableCheckbox.checked) {
+  dxEl.hidden = !dxEnabled;
+  dxButton.classList.toggle("active", dxEnabled);
+  if (dxEnabled && !dxOpen) {
     dxOpen = true;
     dxApplyOpen();
   }
-  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnableCheckbox.checked && dxOverlayCheckbox.checked);
+  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnabled && dxOverlayCheckbox.checked);
 }
-dxEnableCheckbox.addEventListener("change", () => {
+try {
+  dxEnabled = localStorage.getItem(DX_ENABLE_KEY) === "1";
+} catch (e) {}
+dxButton.addEventListener("click", () => {
+  dxEnabled = !dxEnabled;
   try {
-    localStorage.setItem(DX_ENABLE_KEY, dxEnableCheckbox.checked ? "1" : "0");
+    localStorage.setItem(DX_ENABLE_KEY, dxEnabled ? "1" : "0");
   } catch (e) {}
   dxApplyEnabled();
 });
@@ -7888,7 +8039,7 @@ dxOverlayCheckbox.addEventListener("change", () => {
   try {
     localStorage.setItem(DX_OVERLAY_KEY, dxOverlayCheckbox.checked ? "1" : "0");
   } catch (e) {}
-  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnableCheckbox.checked && dxOverlayCheckbox.checked);
+  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnabled && dxOverlayCheckbox.checked);
   dxRender();
 });
 function dxUpdateAgeLabel() {
@@ -7958,7 +8109,11 @@ function dxDragHandle(el, onClick) {
   let moved = false;
   let down = false;
   el.addEventListener("pointerdown", (e) => {
-    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min")) return;
+    // Also exempt the "Im Spektrum" checkbox/label (Nutzer-Report 2026-12-06: clicking it only
+    // sporadically worked) -- setPointerCapture() below redirects all further pointer events to
+    // the head element, which stole the native click from the checkbox underneath whenever the
+    // capture won the race against the browser's own click synthesis.
+    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min, .dxspot-head-toggle")) return;
     down = true;
     moved = false;
     sx = e.clientX;
@@ -8033,43 +8188,278 @@ function dxAgeFrac(tMs) {
   const maxAgeMs = Number(dxAgeSlider.value) * 60000;
   return Math.max(0, Math.min(1, (Date.now() - tMs) / maxAgeMs));
 }
+// Universal free-text filter (Nutzer-Wunsch 2026-12-06: "sowohl ein Land als auch ein Call
+// eingeben, alle Einträge die diesen String enthalten"): one combined lowercase string per
+// row, substring-tested against the search field -- simpler than per-column matching and
+// covers every field at once (band/both countries/dx/spotter/freq text/comment/time).
+function dxRowSearchText(sp) {
+  return [sp.band, sp.continent, sp.spotterCountry, sp.dxCall, sp.spotter, dxFormatFreq(sp.freqHz), sp.comment, sp.country, dxFormatTime(sp.t)]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
 function dxRowMatchesFilters(sp) {
-  if (dxBandFilter.value && sp.band !== dxBandFilter.value) return false;
-  if (dxModeFilter.value && sp.mode !== dxModeFilter.value) return false;
-  const call = dxCallFilter.value.trim().toUpperCase();
-  if (call && !sp.dxCall.toUpperCase().includes(call) && !sp.spotter.toUpperCase().includes(call)) return false;
+  // DX_BANDS.includes(...) guards against a stale saved checked-set still containing a band
+  // that's no longer offered at all (e.g. 2200m/630m, removed 2026-12-07) -- without it, a spot
+  // on a dropped band would keep showing for any browser that had it checked before the removal.
+  if (!DX_BANDS.includes(sp.band) || !dxBandChecked.has(sp.band)) return false;
+  if (!dxContinentChecked.has(sp.continent || "?")) return false;
+  const q = dxCallFilter.value.trim().toLowerCase();
+  if (q && !dxRowSearchText(sp).includes(q)) return false;
   return true;
 }
 function dxFormatTime(tMs) {
-  return new Date(tMs).toISOString().slice(11, 19);
+  const d = new Date(tMs);
+  if (dxLocalTime) {
+    return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
+  }
+  return d.toISOString().slice(11, 19);
 }
 function dxFormatFreq(hz) {
   return (hz / 1000).toFixed(1);
 }
+
+// Column model (Nutzer-Report 2026-12-06: the header read "de / Land / dx / Mode / Frequenz /
+// Info / Land / Zeit" but the actual cells came out as "dx / de / Land / mode / Frequenz / Info
+// / Land / zeit" -- the dx-call cell was unshifted in front of the others while the header
+// still listed it third, so header and data silently drifted apart). A single ordered list now
+// drives BOTH the header and every row cell, so they can't drift apart again; the default order
+// below matches what the DATA actually rendered as (the header was what was wrong, not the
+// data), and the user can now drag a header to reorder the whole table (persisted per browser).
+const DX_COLUMNS = {
+  dx: { cls: "dxspot-col-dx", label: "dx", sortCol: "dxCall" },
+  de: { cls: "dxspot-col-de", label: "de" },
+  scountry: { cls: "dxspot-col-scountry", label: "Land", sortCol: "spotterCountry" },
+  freq: { cls: "dxspot-col-freq", label: "Frequenz", sortCol: "freqHz" },
+  comment: { cls: "dxspot-col-comment", label: "Info" },
+  country: { cls: "dxspot-col-country", label: "Land", sortCol: "country" },
+  time: { cls: "dxspot-col-time", label: "Zeit" },
+};
+// Default order (Nutzer-Wunsch 2026-12-07): dx, dx's own country, freq, comment, then the
+// spotter's call/country, then time -- matches the arrangement the user settled on himself
+// while testing the drag-reorder feature.
+const DX_DEFAULT_COL_ORDER = ["dx", "country", "freq", "comment", "de", "scountry", "time"];
+const DX_COL_ORDER_KEY = "open890rc.dxSpotColOrder";
+let dxColOrder = DX_DEFAULT_COL_ORDER.slice();
+try {
+  const saved = JSON.parse(localStorage.getItem(DX_COL_ORDER_KEY) || "null");
+  if (Array.isArray(saved) && saved.length === DX_DEFAULT_COL_ORDER.length && saved.every((id) => DX_COLUMNS[id])) {
+    dxColOrder = saved;
+  }
+} catch (e) {
+  // default order
+}
+function dxSaveColOrder() {
+  try {
+    localStorage.setItem(DX_COL_ORDER_KEY, JSON.stringify(dxColOrder));
+  } catch (e) {
+    // order still works this session, just won't persist
+  }
+}
+function dxCellText(id, sp) {
+  switch (id) {
+    case "de":
+      return sp.spotter;
+    case "scountry":
+      return sp.spotterCountry || "";
+    case "freq":
+      return dxFormatFreq(sp.freqHz);
+    case "comment":
+      return sp.comment;
+    case "country":
+      return sp.country || "";
+    case "time":
+      return dxFormatTime(sp.t);
+    default:
+      return "";
+  }
+}
+
+// Column sort (Nutzer-Wunsch 2026-12-06, same click-header-to-sort idea as FT8's own
+// FT8_SORT/ft8Cmp/ft8Render, adapted rather than copied -- no dedupe needed here, each spot
+// is its own distinct event, not a repeating decode of the same station): first click
+// ascending, second descending, third back to arrival order.
+const dxSort = { col: "", dir: 1 };
+const DX_SORT = {
+  dxCall: { get: (sp) => sp.dxCall, text: true },
+  spotterCountry: { get: (sp) => sp.spotterCountry || "", text: true },
+  country: { get: (sp) => sp.country || "", text: true },
+  freqHz: { get: (sp) => sp.freqHz, text: false },
+};
+function dxCmp(a, b) {
+  const s = DX_SORT[dxSort.col];
+  const va = s.get(a);
+  const vb = s.get(b);
+  if (s.text) {
+    const ea = va === "";
+    const eb = vb === "";
+    if (ea !== eb) return ea ? 1 : -1; // empty values at the end either way
+    return va.localeCompare(vb, "de") * dxSort.dir;
+  }
+  return (va - vb) * dxSort.dir;
+}
+
+// Column width (Nutzer-Wunsch 2026-12-06: "gleich wie im FT8 Fenster") -- same convention as
+// FT8_COL_W_MIN/ft8ApplyColWidth/.ft8-col-resize (reused as-is, its CSS is generic layout, not
+// FT8-specific): a CSS variable per column on the window element itself, read by both the
+// header and every row cell via the same class, a drag handle at each column's own right edge,
+// persisted per browser. Unlike FT8, EVERY column gets a handle here (not just all-but-
+// first/last): since columns can be dragged to any position there is no fixed "first"/"last" to
+// exempt from one.
+const DX_COL_W_MIN = { dx: 56, de: 48, scountry: 48, freq: 56, comment: 80, country: 48, time: 40 };
+const DX_COL_W_MAX = 320;
+function dxColWidthKey(col) {
+  return `open890rc.dxColW.${col}`;
+}
+function dxApplyColWidth(col, px) {
+  dxEl.style.setProperty(`--dx-w-${col}`, `${px}px`);
+}
+for (const col of Object.keys(DX_COL_W_MIN)) {
+  try {
+    const v = Number(localStorage.getItem(dxColWidthKey(col)));
+    if (Number.isFinite(v) && v >= DX_COL_W_MIN[col] && v <= DX_COL_W_MAX) dxApplyColWidth(col, v);
+  } catch (e) {
+    // default width (style.css)
+  }
+}
+
+// Builds (or rebuilds, after a drag-reorder) the header row from DX_COLUMNS/dxColOrder.
+// dxRender() below reads the same dxColOrder for its cells, so header and data can never drift
+// out of sync again the way they did before this fix.
+function dxBuildHeader() {
+  dxColsEl.textContent = "";
+  for (const id of dxColOrder) {
+    const meta = DX_COLUMNS[id];
+    const h = document.createElement("span");
+    h.className = meta.cls + (meta.sortCol ? " sortable" : "");
+    h.dataset.colId = id;
+    if (meta.sortCol) h.dataset.col = meta.sortCol;
+    h.draggable = true;
+    const label = document.createElement("span");
+    label.className = "dxspot-col-label";
+    label.textContent = meta.label;
+    h.appendChild(label);
+    const handle = document.createElement("span");
+    handle.className = "ft8-col-resize";
+    handle.draggable = false;
+    h.appendChild(handle);
+    h.addEventListener("click", (e) => {
+      if (e.target.closest(".ft8-col-resize")) return; // a resize drag ended here, not a sort click
+      if (!meta.sortCol) return;
+      if (dxSort.col !== meta.sortCol) {
+        dxSort.col = meta.sortCol;
+        dxSort.dir = 1;
+      } else if (dxSort.dir === 1) {
+        dxSort.dir = -1;
+      } else {
+        dxSort.col = "";
+        dxSort.dir = 1;
+      }
+      dxRender();
+    });
+    // Drag-to-reorder (Nutzer-Wunsch 2026-12-06: "Anordnung der Spalten durch hin- und
+    // herschieben neu anordnen können") -- native HTML5 drag and drop, simplest correct way to
+    // get standard reorder-by-dragging behaviour without reinventing drop-position detection.
+    // handle.draggable=false alone isn't reliable in every browser once it sits inside a
+    // draggable=true ancestor (Nutzer-Report 2026-12-06/07: dragging the resize handle still
+    // reordered instead of resizing). Checking e.target.closest(".ft8-col-resize") doesn't catch
+    // it either -- a dragstart event's target is the dragged node the browser picked (the header
+    // span h itself), never the handle the pointer actually went down on. Fix: check the
+    // `resizing` flag below instead, which pointerdown on the handle already set (always
+    // strictly before dragstart can fire, since native drag-start detection needs a few pixels
+    // of mousemove past the initial mousedown).
+    h.addEventListener("dragstart", (e) => {
+      if (resizing) {
+        e.preventDefault();
+        return;
+      }
+      e.dataTransfer.setData("text/plain", id);
+      e.dataTransfer.effectAllowed = "move";
+      h.classList.add("dx-col-dragging");
+    });
+    h.addEventListener("dragend", () => h.classList.remove("dx-col-dragging"));
+    h.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      h.classList.add("dx-col-dragover");
+    });
+    h.addEventListener("dragleave", () => h.classList.remove("dx-col-dragover"));
+    h.addEventListener("drop", (e) => {
+      e.preventDefault();
+      h.classList.remove("dx-col-dragover");
+      const fromId = e.dataTransfer.getData("text/plain");
+      if (!fromId || fromId === id || !DX_COLUMNS[fromId]) return;
+      const from = dxColOrder.indexOf(fromId);
+      const to = dxColOrder.indexOf(id);
+      if (from < 0 || to < 0) return;
+      dxColOrder.splice(from, 1);
+      dxColOrder.splice(to, 0, fromId);
+      dxSaveColOrder();
+      dxBuildHeader();
+      dxRender();
+    });
+    dxColsEl.appendChild(h);
+    let startX = 0;
+    let startWidth = 0;
+    let resizing = false;
+    handle.addEventListener("pointerdown", (e) => {
+      e.stopPropagation(); // must not also start a header drag/sort click
+      resizing = true;
+      handle.classList.add("dragging");
+      startX = e.clientX;
+      startWidth = h.getBoundingClientRect().width;
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (!resizing) return;
+      const w = Math.max(DX_COL_W_MIN[id], Math.min(DX_COL_W_MAX, Math.round(startWidth + (e.clientX - startX))));
+      dxApplyColWidth(id, w);
+    });
+    handle.addEventListener("pointerup", (e) => {
+      if (!resizing) return;
+      resizing = false;
+      handle.classList.remove("dragging");
+      handle.releasePointerCapture(e.pointerId);
+      try {
+        localStorage.setItem(dxColWidthKey(id), String(Math.round(h.getBoundingClientRect().width)));
+      } catch (err) {
+        // width still applied this session, just won't persist
+      }
+    });
+  }
+}
+dxBuildHeader();
+
 function dxRender() {
   const maxAgeMs = Number(dxAgeSlider.value) * 60000;
   const now = Date.now();
-  const visible = dxSpots.filter((sp) => now - sp.t <= maxAgeMs && dxRowMatchesFilters(sp));
+  let visible = dxSpots.filter((sp) => now - sp.t <= maxAgeMs && dxRowMatchesFilters(sp));
+  if (dxSort.col) visible = [...visible].sort(dxCmp);
   dxCountEl.textContent = visible.length ? String(visible.length) : "";
   dxLogEl.textContent = "";
   for (const sp of visible) {
     const row = document.createElement("div");
     row.className = "dxspot-row";
     row.style.opacity = String(1 - dxAgeFrac(sp.t) * 0.75); // never fully invisible while still shown at all
-    const cells = [
-      ["dxspot-col-time", dxFormatTime(sp.t)],
-      ["dxspot-col-freq", dxFormatFreq(sp.freqHz)],
-      ["dxspot-col-dx", sp.dxCall],
-      ["dxspot-col-country", sp.country || ""],
-      ["dxspot-col-km", sp.km ? `${sp.km} km` : ""],
-      ["dxspot-col-mode", sp.mode],
-      ["dxspot-col-comment", sp.comment],
-      ["dxspot-col-spotter", sp.spotter],
-    ];
-    for (const [cls, c] of cells) {
+    for (const id of dxColOrder) {
+      const meta = DX_COLUMNS[id];
       const span = document.createElement("span");
-      span.className = cls;
-      span.textContent = c;
+      span.className = meta.cls;
+      if (id === "dx") {
+        // dx call cell is a QRZ.com link, not the row's own tune-click (Nutzer-Wunsch
+        // 2026-12-06) -- same href pattern as the "HB9INA" credit link in the settings
+        // overlay brand pill. stopPropagation so the row's own click-to-tune handler below
+        // doesn't also fire when the link itself is clicked.
+        const dxLink = document.createElement("a");
+        dxLink.href = `https://www.qrz.com/db/${encodeURIComponent(sp.dxCall)}`;
+        dxLink.target = "_blank";
+        dxLink.rel = "noopener noreferrer";
+        dxLink.textContent = sp.dxCall;
+        dxLink.addEventListener("click", (e) => e.stopPropagation());
+        span.appendChild(dxLink);
+      } else {
+        span.textContent = dxCellText(id, sp);
+      }
       row.appendChild(span);
     }
     row.addEventListener("click", () => window.hamrcTuneToFreq(sp.freqHz));
@@ -8077,21 +8467,41 @@ function dxRender() {
     dxLogEl.appendChild(row);
   }
   if (window.hamrcSetDXSpots) window.hamrcSetDXSpots(visible, maxAgeMs);
+  for (const h of document.querySelectorAll("#dxspot-cols .sortable")) {
+    const on = h.dataset.col === dxSort.col;
+    h.classList.toggle("sorted", on);
+    h.dataset.arrow = on ? (dxSort.dir < 0 ? "▼" : "▲") : "";
+  }
 }
-for (const el of [dxBandFilter, dxModeFilter]) el.addEventListener("change", dxRender);
 dxCallFilter.addEventListener("input", dxRender);
 // Ages out (and re-colours) the list even with no new spot arriving, so an
 // open window doesn't show stale entries past the configured max age until
 // the next live spot happens to trigger a re-render.
 setInterval(dxRender, 15000);
 
+// Smooth insertion (Nutzer-Wunsch 2026-12-06): a burst of spots arriving within a short
+// window still appears to the user as separate insertions spaced 500 ms apart, not one
+// instant jump -- incoming spots go on a pending queue immediately (nothing is ever lost or
+// indefinitely delayed), a fixed-cadence drain pulls at most one off it per tick. The
+// age-based periodic re-render and filter/sort above are untouched by this -- they only ever
+// look at whatever has already been drained into dxSpots.
+let dxPendingQueue = [];
 function dxSpotAdd(sp) {
+  dxPendingQueue.push(sp);
+  if (dxPendingQueue.length > 300) dxPendingQueue.shift(); // safety cap, a real burst this large is not expected
+}
+function dxDrainQueue() {
+  if (!dxPendingQueue.length) return;
+  const sp = dxPendingQueue.shift();
   dxSpots.unshift(sp);
   if (dxSpots.length > 300) dxSpots.length = 300;
   dxRender();
 }
+setInterval(dxDrainQueue, 500);
+
 function dxSpotHistory(list) {
   dxSpots = (list || []).slice().reverse(); // server sends oldest-first, the browser wants newest-first like a live feed
+  dxPendingQueue = []; // a fresh backlog replaces whatever was still waiting to trickle in
   dxRender();
 }
 
@@ -8152,6 +8562,21 @@ dxAutoInput.addEventListener("change", () => {
   const port = Math.max(1, Math.min(65535, Math.round(Number(dxPortInput.value) || 7300)));
   const callsign = dxCallsignInput.value.trim();
   send({ type: "setDxClusterAuto", host, port, user: callsign, pass: dxPasswordInput.value, enabled: dxAutoInput.checked });
+});
+
+// Long press on the DX button opens settings (moved here from the Server Settings
+// "DXcluster" tab, Nutzer-Wunsch 2026-12-06 -- same onLongPress pattern as FT8's own
+// settings, same admin-only gate server-side as before, see ConnectDXCluster/
+// SetDXClusterAuto's adminOK check in internal/web/web.go, unchanged by this move).
+function openDxSettings() {
+  dxSettingsOverlay.hidden = false;
+}
+onLongPress(dxButton, openDxSettings);
+document.getElementById("dxcluster-settings-close").addEventListener("click", () => {
+  dxSettingsOverlay.hidden = true;
+});
+dxSettingsOverlay.addEventListener("click", (e) => {
+  if (e.target === dxSettingsOverlay) dxSettingsOverlay.hidden = true;
 });
 
 // ---- Access control ------------------------------------------------------

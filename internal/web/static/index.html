@@ -344,6 +344,11 @@
            for everybody, feeding off the RX audio already flowing to the browsers. Its own
            window (#ft8 in .waterfall-wrap) opens/closes along with it. -->
       <div class="btn-group desktop-only-group"><button type="button" id="ft8-button" title="FT8-Decoder ein/aus">FT8</button></div>
+      <!-- DX cluster spot feed (Nutzer-Wunsch 2026-12-06): short press toggles the window/feed
+           on/off (same checkbox-replacement idea as FT8), long press opens its settings (see
+           onLongPress(dxButton, openDxSettingsOverlay) in app.js, same pattern as FT8's own
+           long-press settings). -->
+      <div class="btn-group desktop-only-group"><button type="button" id="dx-button" class="longpress" title="DX Cluster Spots ein/aus - lange drücken für Einstellungen">DXCL</button></div>
     </div>
     <div class="ctrl-row ctrl-row-buttons" id="pa-row" hidden>
       <div class="btn-group"><button type="button" id="pa-power-button">PA</button></div>
@@ -468,10 +473,6 @@
       <input type="checkbox" id="scope-smooth-checkbox" checked>
       Smooth
     </label>
-    <label class="scope-auto-label dxspot-toggle-group" data-i18n-title title="DX Spots im Spektrum ein/aus (Fenster separat öffnen über den DX Spot Pill)">
-      <input type="checkbox" id="dxspot-enable-checkbox">
-      DX spot
-    </label>
     <select id="scope-color-select" class="scope-span-select" aria-label="Farbschema für Wasserfall" data-i18n-title title="Farbschema für Wasserfall"></select>
     <!-- Ported from open705's scope title bar (Nutzer-Wunsch, 2026-11-30);
          moved here from inside the spectrum canvas on a follow-up request
@@ -498,6 +499,10 @@
          SPEC off or because the radio itself is off/disconnected (same
          box, same text, either reason). -->
     <div id="waterfall-off-hint" class="waterfall-off-hint" hidden>No scope data</div>
+    <!-- Custom DX spot hover tooltip (Nutzer-Wunsch 2026-12-06: einzeilig, kein Umbruch, keine
+         Verzögerung) -- positioned/filled in waterfall.js's mousemove handler, see its own
+         comment there for why this replaces the native title-attribute tooltip. -->
+    <div id="dxspot-tooltip" class="dxspot-tooltip" hidden></div>
     <!-- Desktop only: chat between the browsers connected to this server (chat.go, initChat in app.js). Small pill
          bottom left in the waterfall, click opens the panel; both can be dragged around over the waterfall. -->
     <div id="chat" class="chat" hidden>
@@ -530,30 +535,17 @@
           <span id="ft8-status" class="chat-online"></span>
           <button type="button" id="ft8-min" class="chat-min" title="Verkleinern">&minus;</button>
         </div>
-        <!-- Click a column to sort by it (Nutzer-Wunsch 2026-11-30, "genau wie in
-             open705"), see app.js's FT8_SORT/ft8Cmp/ft8Render; "Nachricht" itself
-             isn't sortable, same as open705's own FT8_SORT. -->
-        <!-- Each handle sits at the RIGHT edge of the column it resizes itself
-             (Nutzer-Wunsch, 2026-11-30, after trying the opposite convention
-             first: "wenn ich den slider rechts von Hz schiebe, erwarte ich
-             dass Hz breiter wird" / "rechts von Nachricht muss der slider die
-             spalte Nachricht in der Breite ändern") — the classic column-
-             resize convention, same as every spreadsheet. SNR itself gets no
-             handle at all: it's the fixed starting point everything else is
-             measured away from (Nutzer-Wunsch: "diese [Hz] dann weiter von
-             SNR wegschieben lassen" — growing Hz via Hz's own handle already
-             achieves that, with SNR simply never touched). "Nachricht" has
-             its own fixed/adjustable width below instead of auto-filling, so
-             it can have a handle like the others. km's own trailing handle
-             pushes nothing (last column), which is fine — it still grows the
-             window's own content width, same as any of the others. -->
-        <div id="ft8-cols" class="ft8-cols">
-          <span class="snr sortable" data-col="snr">SNR</span>
-          <span class="hz sortable" data-col="hz">Hz<span class="ft8-col-resize" data-resize="hz"></span></span>
-          <span class="txt" data-col="txt">Nachricht<span class="ft8-col-resize" data-resize="txt"></span></span>
-          <span class="country sortable" data-col="country">Land<span class="ft8-col-resize" data-resize="country"></span></span>
-          <span class="km sortable" data-col="km">km<span class="ft8-col-resize" data-resize="km"></span></span>
-        </div>
+        <!-- Header spans are built dynamically by app.js's ft8BuildHeader(), not hand-written
+             here any more: the column ORDER is now user-draggable (Nutzer-Wunsch 2026-12-06,
+             "das gleiche Verschieben der Spaltenanordnung wie in DXspots zulassen"), so header
+             and row cells both need to come from the same single ordered list (see
+             FT8_COLUMNS/ft8ColOrder in app.js) instead of two places that could drift apart.
+             Click a column to sort by it (Nutzer-Wunsch 2026-11-30, "genau wie in open705"),
+             see app.js's FT8_SORT/ft8Cmp/ft8Render; "Nachricht" itself isn't sortable, same as
+             open705's own FT8_SORT. Every column (including SNR, which never had one before
+             reordering existed) gets its own resize handle at its own right edge, classic
+             spreadsheet convention. -->
+        <div id="ft8-cols" class="ft8-cols"></div>
         <div id="ft8-log" class="chat-log ft8-log"></div>
       </div>
     </div>
@@ -571,38 +563,35 @@
         <div id="dxspot-head" class="chat-head">
           <span class="chat-title">DX Spots</span>
           <span class="chat-online"></span>
-          <button type="button" id="dxspot-min" class="chat-min" title="Verkleinern">&minus;</button>
-        </div>
-        <div id="dxspot-filters" class="dxspot-filters">
-          <select id="dxspot-band-filter" aria-label="Band Filter"></select>
-          <select id="dxspot-mode-filter" aria-label="Mode Filter"></select>
-          <input type="text" id="dxspot-call-filter" placeholder="Rufzeichen" autocomplete="off" spellcheck="false">
-        </div>
-        <div id="dxspot-cols" class="ft8-cols dxspot-cols">
-          <span class="dxspot-col-time">Zeit</span>
-          <span class="dxspot-col-freq">Freq</span>
-          <span class="dxspot-col-dx">DX</span>
-          <span class="dxspot-col-country" data-i18n>Land</span>
-          <span class="dxspot-col-km">km</span>
-          <span class="dxspot-col-mode">Mode</span>
-          <span class="dxspot-col-comment">Kommentar</span>
-          <span class="dxspot-col-spotter">Spotter</span>
-        </div>
-        <div id="dxspot-log" class="chat-log dxspot-log"></div>
-        <div id="dxspot-settings" class="dxspot-settings">
-          <label class="overlay-checkbox dxspot-overlay-toggle" title="Spots oben im Spektrum anzeigen">
+          <label class="dxspot-head-toggle" title="Spots oben im Spektrum anzeigen">
             <input type="checkbox" id="dxspot-overlay-checkbox">
             <span data-i18n>Im Spektrum</span>
           </label>
-          <label class="dxspot-age-row" title="Spots älter als dieser Wert werden ausgeblendet, Farbe verblasst mit dem Alter">
-            <span data-i18n>Max. Alter</span> <span class="ctrl-max" id="dxspot-age-value"></span>
-            <input type="range" id="dxspot-age-slider" min="5" max="60" step="5" value="30">
-          </label>
-          <label class="dxspot-age-row" title="Durchsichtigkeit des Fensters">
-            <span data-i18n>Transparenz</span> <span class="ctrl-max" id="dxspot-opacity-value"></span>
-            <input type="range" id="dxspot-opacity-slider" min="20" max="100" step="5" value="100">
-          </label>
+          <button type="button" id="dxspot-min" class="chat-min" title="Verkleinern">&minus;</button>
         </div>
+        <!-- Collapsible filter panel (Nutzer-Wunsch 2026-12-06): defaults closed to save
+             space, per-band checkboxes (all checked by default) plus a free-text field
+             matching across every column -- see dxBuildCheckGroup/dxRowSearchText in app.js.
+             The mode-group filter (Phone/CW/DIGI/Unbekannt) was removed 2026-12-06 along with
+             mode-guessing itself (Nutzer-Wunsch: the guess was unreliable). Continent filter
+             added 2026-12-07 (Nutzer-Wunsch) -- matches the DX call's own continent (the
+             "Land" column's continent, not the spotter's), same checked-by-default/persisted
+             convention as the band group. -->
+        <details id="dxspot-filters" class="dxspot-filters">
+          <summary data-i18n>Filter</summary>
+          <div class="dxspot-filter-groups">
+            <div id="dxspot-band-checks" class="dxspot-check-group" aria-label="Band Filter"></div>
+            <div id="dxspot-continent-checks" class="dxspot-check-group" aria-label="Kontinent Filter"></div>
+          </div>
+          <input type="text" id="dxspot-call-filter" class="dxspot-search" data-i18n-placeholder placeholder="Suche" autocomplete="off" spellcheck="false">
+        </details>
+        <!-- Header spans are built dynamically by app.js's dxBuildHeader(), not hand-written
+             here: the column ORDER is now user-draggable (Nutzer-Wunsch 2026-12-06), so header
+             and row cells both need to come from the same single ordered list (see DX_COLUMNS/
+             dxColOrder in app.js) instead of two places that could drift apart again like the
+             header/row mismatch this replaces. -->
+        <div id="dxspot-cols" class="ft8-cols dxspot-cols"></div>
+        <div id="dxspot-log" class="chat-log dxspot-log"></div>
       </div>
     </div>
     <div id="freq-keypad" class="freq-keypad" hidden>
@@ -635,7 +624,6 @@
     <div class="overlay-tabs" role="tablist">
       <button type="button" class="overlay-tab active" data-tab="net">TS890</button>
       <button type="button" class="overlay-tab" data-tab="pa">PA</button>
-      <button type="button" class="overlay-tab" data-tab="dx">DXcluster</button>
       <button type="button" class="overlay-tab" data-tab="users">Benutzer</button>
       <button type="button" class="overlay-tab" data-tab="debug">Debug</button>
     </div>
@@ -784,35 +772,6 @@
       <input type="number" id="amp-max-power" min="5" max="100" placeholder="15">
       <span>watt</span>
     </label>
-    </div>
-    <div class="overlay-tabpanel" data-tab="dx" hidden>
-    <p class="rf2k-experimental-notice">DX Cluster Anbindung ist experimental, Protokoll nicht gegen den echten dxcluster.net getestet. Bei Problemen bitte Feedback.</p>
-    <div class="field-pair">
-      <label>DX Cluster Host
-        <input type="text" id="dx-host" autocomplete="off" placeholder="dxcluster.net">
-      </label>
-      <label>Port
-        <input type="number" id="dx-port" min="1" max="65535" placeholder="7300">
-      </label>
-    </div>
-    <div class="field-pair">
-      <label>Rufzeichen
-        <input type="text" id="dx-callsign" autocomplete="off" placeholder="DL1ABC" autocapitalize="characters">
-      </label>
-      <label>Passwort
-        <input type="password" id="dx-password" autocomplete="off">
-      </label>
-    </div>
-    <div class="field-pair check-pair amp-port-pair">
-      <label class="overlay-checkbox" title="DX Cluster automatisch verbinden">
-        <input type="checkbox" id="dx-auto">
-        auto connect
-      </label>
-    </div>
-    <div class="amp-actions">
-      <button type="button" id="dx-connect">verbinden</button>
-      <span class="overlay-status" id="dx-status"></span>
-    </div>
     </div>
     <div class="overlay-tabpanel" data-tab="users" hidden>
       <div class="overlay-caption">Benutzeranmeldung für Anwender ausserhalb des lokalen LAN</div>
@@ -1246,6 +1205,61 @@
     <div id="ft8-cty-status" class="overlay-status"></div>
     <div class="overlay-actions">
       <button type="button" id="ft8-settings-close">Schliessen</button>
+    </div>
+  </div>
+</div>
+
+<!-- DX cluster settings (Nutzer-Wunsch 2026-12-06): moved here from the Server Settings
+     "DXcluster" tab, opened via a long press on the DX button instead -- same access gate
+     as before (admin-only connect/auto, see Controls.ConnectDXCluster/SetDXClusterAuto in
+     web.go, unchanged), just a different place in the browser to reach it. Order per the
+     request: connection fields first, then Transparenz, then the spot TTL/age slider. -->
+<div id="dxcluster-settings-overlay" class="overlay" hidden>
+  <div class="overlay-panel">
+    <h2 data-i18n>DX Cluster Einstellungen</h2>
+    <p class="rf2k-experimental-notice" data-i18n>DX Cluster Anbindung ist experimental. Viele Cluster benötigen einen entsprechenden Login. Bitte ausfüllen.</p>
+    <div class="field-pair">
+      <label data-i18n>DX Cluster Host
+        <input type="text" id="dx-host" autocomplete="off" placeholder="dxcluster.net">
+      </label>
+      <label data-i18n>Port
+        <input type="number" id="dx-port" min="1" max="65535" placeholder="7300">
+      </label>
+    </div>
+    <div class="field-pair">
+      <label data-i18n>Rufzeichen
+        <input type="text" id="dx-callsign" autocomplete="off" placeholder="DL1ABC" autocapitalize="characters">
+      </label>
+      <label data-i18n>Passwort
+        <input type="password" id="dx-password" autocomplete="off">
+      </label>
+    </div>
+    <div class="field-pair check-pair amp-port-pair">
+      <label class="overlay-checkbox" title="DX Cluster automatisch verbinden">
+        <input type="checkbox" id="dx-auto">
+        <span data-i18n>auto connect</span>
+      </label>
+    </div>
+    <div class="amp-actions">
+      <button type="button" id="dx-connect" data-i18n>verbinden</button>
+      <span class="overlay-status" id="dx-status"></span>
+    </div>
+    <label>
+      <span data-i18n>Transparenz</span> <span class="ctrl-max" id="dxspot-opacity-value"></span>
+      <input type="range" class="slider" id="dxspot-opacity-slider" min="20" max="100" step="5" value="100">
+    </label>
+    <label title="Spots älter als dieser Wert werden ausgeblendet, Farbe verblasst mit dem Alter">
+      <span data-i18n>Maximales Alter eines Spots</span> <span class="ctrl-max" id="dxspot-age-value"></span>
+      <input type="range" class="slider" id="dxspot-age-slider" min="5" max="60" step="5" value="30">
+    </label>
+    <div class="field-pair check-pair amp-port-pair">
+      <label class="overlay-checkbox" title="Die Zeitangaben vom Cluster sind UTC. Wenn aktiv, werden die Einträge auf die lokale Zeit des Browsers umgerechnet angezeigt.">
+        <input type="checkbox" id="dxspot-local-time" checked>
+        <span data-i18n>UTC auf lokale Zeit</span>
+      </label>
+    </div>
+    <div class="overlay-actions">
+      <button type="button" id="dxcluster-settings-close" data-i18n>Schliessen</button>
     </div>
   </div>
 </div>

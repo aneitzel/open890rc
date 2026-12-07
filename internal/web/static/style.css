@@ -695,6 +695,24 @@ main {
   pointer-events: none;
 }
 
+/* DX spot hover tooltip (Nutzer-Wunsch 2026-12-06): follows the pointer instantly, positioned in
+   waterfall.js. Single line by default -- no fixed width/nowrap, so a shrink-to-fit element
+   normally sizes exactly to its one-line content -- but allowed to wrap onto a second line
+   instead of overflowing the browser window (Nutzer-Wunsch 2026-12-07: "darf es umgebrochen
+   werden auf eine neue Zeile") once content width would exceed max-width. */
+.dxspot-tooltip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  max-width: calc(100vw - 24px);
+  background: rgba(10, 10, 10, 0.92);
+  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  padding: 0.2rem 0.5rem;
+  font-size: 0.72rem;
+}
+
 /* Same trap as .overlay-panel label[hidden] elsewhere in this file: the
    `[hidden]` UA rule and this class rule have equal specificity, so without
    this the class's `display:flex` (being an author rule vs. a user-agent
@@ -5800,24 +5818,26 @@ main.controls-off #scope-toggle-button.active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Drag handle at the right edge of every resizable header cell except SNR
-   (no handle at all there, see index.html's comment on #ft8-cols). The
-   header cell itself needs position:relative for this absolute handle to
-   anchor to; sits slightly outside the cell's own box (right: -0.5rem) so
-   it straddles the gap between columns, same idea as a spreadsheet's
-   column-border drag target. */
-.ft8-cols .hz,
-.ft8-cols .txt,
-.ft8-cols .country,
-.ft8-cols .km {
+/* Drag handle at the right edge of every resizable header cell, including SNR now that any
+   column can be dragged to any position (Nutzer-Wunsch 2026-12-06), so there is no fixed
+   first/last column to exempt from one any more. The header cell itself needs
+   position:relative for this absolute handle to anchor to; sits slightly outside the cell's
+   own box so it straddles the gap between columns, same idea as a spreadsheet's column-border
+   drag target. Also applies to the DX spot window's header (#dxspot-cols), same reasoning,
+   same reused class. Hitbox widened (Nutzer-Report 2026-12-07: "so schmal das ich diesen kaum
+   treffe") from a plain 8px (exactly the column gap, no overlap into either column) to 14px,
+   centered on the gap's midpoint (2px into the column it belongs to, 4px into the next one) --
+   purely a bigger mouse/touch target, doesn't change which column a given handle resizes. */
+#ft8-cols > span,
+#dxspot-cols > span {
   position: relative;
 }
 .ft8-col-resize {
   position: absolute;
   top: -0.2rem;
   bottom: -0.3rem;
-  right: -0.5rem;
-  width: 8px;
+  right: -0.75rem;
+  width: 14px;
   cursor: col-resize;
   z-index: 2;
   touch-action: none;
@@ -5825,6 +5845,20 @@ main.controls-off #scope-toggle-button.active {
 .ft8-col-resize:hover,
 .ft8-col-resize.dragging {
   background: rgba(255, 255, 255, 0.15);
+}
+/* Column drag-to-reorder visual feedback (Nutzer-Wunsch 2026-12-06), shared by the FT8 and DX
+   spot windows' header spans. */
+#ft8-cols > span,
+#dxspot-cols > span {
+  cursor: grab;
+}
+#ft8-cols > span.dx-col-dragging,
+#dxspot-cols > span.dx-col-dragging {
+  opacity: 0.35;
+}
+#ft8-cols > span.dx-col-dragover,
+#dxspot-cols > span.dx-col-dragover {
+  background: rgba(255, 255, 255, 0.12);
 }
 .ft8-line.cq .txt {
   color: #f2c94c;
@@ -5889,31 +5923,78 @@ main.controls-off #scope-toggle-button.active {
 .dxspot-panel {
   --ft8-bg-alpha: 0.85;
   min-width: 420px;
-  width: min(680px, calc(100vw - 80px));
-  height: 260px;
+  /* Bigger default (Nutzer-Wunsch 2026-12-07: "startet immer und ist zu klein") -- shows the
+     full 7-column header plus a dozen or so rows without the user having to resize it every
+     time; a size the user drags to themselves is still remembered per browser (DX_SIZE_KEY)
+     and takes priority over this default. */
+  width: min(900px, calc(100vw - 40px));
+  height: min(480px, calc(100vh - 160px));
   background: rgba(8, 10, 14, var(--ft8-bg-alpha));
   display: flex;
   flex-direction: column;
 }
-.dxspot-filters {
+/* Title-bar "Im Spektrum" checkbox (Nutzer-Wunsch 2026-12-06: moved out of the bottom
+   settings row, into the head, left of the minimise button) -- compact, unobtrusive, same
+   dark title-bar look as the title text itself rather than the larger settings-row style the
+   old #dxspot-settings checkbox had. */
+.dxspot-head-toggle {
   display: flex;
-  gap: 0.4rem;
-  padding: 0.3rem 0.6rem;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.7);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dxspot-head-toggle input {
+  margin: 0;
+  width: 0.85rem;
+  height: 0.85rem;
+}
+/* Collapsible filter panel (Nutzer-Wunsch 2026-12-06: <details>/<summary>, defaults closed
+   via the markup's missing "open" attribute). */
+.dxspot-filters {
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   flex: none;
+  font-size: 0.72rem;
 }
-.dxspot-filters select,
-.dxspot-filters input {
+.dxspot-filters summary {
+  padding: 0.25rem 0.6rem;
+  cursor: pointer;
+  color: rgba(255, 255, 255, 0.6);
+  user-select: none;
+}
+.dxspot-filter-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.7rem;
+  padding: 0 0.6rem 0.3rem;
+}
+.dxspot-check-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+}
+.dxspot-check-group label {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  white-space: nowrap;
+}
+.dxspot-check-group input {
+  margin: 0;
+}
+.dxspot-search {
+  display: block;
+  width: calc(100% - 1.2rem);
+  margin: 0 0.6rem 0.4rem;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 4px;
   color: inherit;
   font: inherit;
   padding: 0.15rem 0.3rem;
-}
-.dxspot-filters input {
-  flex: 1;
-  min-width: 0;
+  box-sizing: border-box;
 }
 .dxspot-cols,
 .dxspot-row {
@@ -5922,62 +6003,75 @@ main.controls-off #scope-toggle-button.active {
 }
 .dxspot-cols {
   flex: none;
-  padding: 0.2rem 0.6rem 0.3rem;
+  /* Symmetric top/bottom padding (Nutzer-Report 2026-12-07: "warum ist die Überschrift nicht
+     auf gleicher Höhe wie der Text darunter" -- the previous 0.2rem/0.3rem split pushed the
+     header text up within its own box, while .dxspot-row's own 0.15rem/0.15rem keeps its text
+     centered, so the two never read as level with each other). */
+  padding: 0.2rem 0.6rem;
   font-size: 0.68rem;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.45);
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
 }
+.dxspot-cols .sortable { cursor: pointer; }
+.dxspot-cols .sortable.sorted { color: rgba(255, 255, 255, 0.85); }
+.dxspot-cols .sortable[data-arrow]::after { content: attr(data-arrow); margin-left: 0.15rem; }
 .dxspot-log {
   flex: 1;
   overflow-y: auto;
   font-variant-numeric: tabular-nums;
 }
 .dxspot-row {
-  padding: 0.15rem 0.6rem;
+  /* Horizontal padding dropped (Nutzer-Report 2026-12-07: Kopfzeile/Inhalt nicht bündig,
+     besonders sichtbar bei der rechtsbündigen Frequenz-Spalte) -- .dxspot-log already carries
+     its own 0.6rem left/right padding (the shared .chat-log rule), so having it here too
+     double-counted it, shifting every row ~10px further right than the header, which only gets
+     it once (.dxspot-cols sits outside .dxspot-log, as a sibling, not nested in it). Vertical
+     padding stays per-row since .dxspot-log's own 0.3rem is for the scroll container as a
+     whole, not per line. */
+  padding: 0.15rem 0;
   cursor: pointer;
 }
 .dxspot-row:hover {
   background: rgba(255, 255, 255, 0.08);
 }
-.dxspot-col-time,
-.dxspot-cols .dxspot-col-time { flex: 0 0 56px; }
-.dxspot-col-freq,
-.dxspot-cols .dxspot-col-freq { flex: 0 0 68px; text-align: right; }
+/* Column order is now user-draggable (Nutzer-Wunsch 2026-12-06) -- header AND row cells are
+   both built from the same ordered list in app.js (DX_COLUMNS/dxColOrder), so these per-column
+   width variables are the only thing fixing each column's layout; which position it currently
+   sits in is irrelevant to its own CSS. Two distinct "Land" columns exist, one per callsign,
+   independently sortable (data-col="spotterCountry" vs. "country"). Defaults here, overridden
+   per-column by app.js's drag handles the same way FT8's own --ft8-w-* variables are (see that
+   rule's own comment) -- set on #dxspot itself so header and every row line read the same
+   value. */
+.dxspot {
+  --dx-w-dx: 72px;
+  --dx-w-de: 64px;
+  --dx-w-scountry: 72px;
+  --dx-w-freq: 68px;
+  --dx-w-comment: 160px;
+  --dx-w-country: 72px;
+  --dx-w-time: 56px;
+}
+.dxspot-col-de,
+.dxspot-cols .dxspot-col-de { flex: 0 0 var(--dx-w-de); color: rgba(255, 255, 255, 0.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxspot-col-scountry,
+.dxspot-cols .dxspot-col-scountry { flex: 0 0 var(--dx-w-scountry); color: rgba(255, 255, 255, 0.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dxspot-col-dx,
-.dxspot-cols .dxspot-col-dx { flex: 0 0 72px; font-weight: 600; }
-.dxspot-col-country,
-.dxspot-cols .dxspot-col-country { flex: 0 0 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dxspot-col-km,
-.dxspot-cols .dxspot-col-km { flex: 0 0 52px; text-align: right; color: rgba(255, 255, 255, 0.6); }
-.dxspot-col-mode,
-.dxspot-cols .dxspot-col-mode { flex: 0 0 48px; }
+.dxspot-cols .dxspot-col-dx { flex: 0 0 var(--dx-w-dx); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxspot-col-dx a { color: inherit; text-decoration: none; }
+.dxspot-col-dx a:hover { text-decoration: underline; }
+.dxspot-col-freq,
+.dxspot-cols .dxspot-col-freq { flex: 0 0 var(--dx-w-freq); text-align: right; }
 .dxspot-col-comment,
-.dxspot-cols .dxspot-col-comment { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dxspot-col-spotter,
-.dxspot-cols .dxspot-col-spotter { flex: 0 0 72px; color: rgba(255, 255, 255, 0.6); }
-.dxspot-settings {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 0.3rem 0.6rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-  flex: none;
-  font-size: 0.72rem;
-}
-.dxspot-overlay-toggle {
-  margin-bottom: 0 !important;
-  flex: 0 0 auto;
-}
-.dxspot-age-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex: 1;
-}
-.dxspot-age-row input[type="range"] {
-  flex: 1;
-}
+.dxspot-cols .dxspot-col-comment { flex: 0 0 var(--dx-w-comment); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxspot-col-country,
+.dxspot-cols .dxspot-col-country { flex: 0 0 var(--dx-w-country); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dxspot-col-time,
+.dxspot-cols .dxspot-col-time { flex: 0 0 var(--dx-w-time); }
+
+/* Header-only: every column is resizable and draggable (Nutzer-Wunsch 2026-12-06) -- shared
+   position:relative/.ft8-col-resize/drag-feedback rules for #dxspot-cols/#ft8-cols live
+   together near .ft8-col-resize's own rule above. */
 
 /* Mobile: PROC button a bit higher (Nutzer-Wunsch, 2026-11-08). */
 @media (max-width: 799px) {

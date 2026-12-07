@@ -732,8 +732,24 @@ func main() {
 	// then-act across goroutines, not mutex-guarded; worst case is one
 	// redundant resend, never a wrong value, since enforceLinearAmp is
 	// idempotent per call).
+	//
+	// GUARD (Nutzer-Wunsch 2026-12-07): some operators run a PA we don't
+	// integrate at all (neither SPE nor RF2K-S configured here), often
+	// wired so LA1 itself switches an external relay/PA by hand. For them
+	// AmpOn is simply always false (nothing ever reports a PA as "on"),
+	// which used to mean this function would still force LA1 to OFF right
+	// after every radio connect — silently flipping their relay off even
+	// though no PA backend of ours is involved at all. st.Snapshot().AmpPort
+	// is "" exactly when neither connectAmp (SPE) nor connectRF2K has an
+	// actually open connection (both clear it on disconnect, set it on
+	// connect) -- skip touching LA1 entirely whenever that's the case, so a
+	// value the user set by hand (or left on from before this process even
+	// started) is left alone for as long as neither backend is in use.
 	var lastLinearAmpOn atomic.Int32
 	enforceLinearAmp := func() {
+		if st.Snapshot().AmpPort == "" {
+			return
+		}
 		_, ampOn := st.PowerAndAmp()
 		conn := rm.current()
 		if conn == nil {

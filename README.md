@@ -147,6 +147,73 @@ that an administrator creates in the settings. Put the server behind your own
 protection (VPN such as Tailscale, or a reverse proxy) before exposing it to the
 internet, and use at least a strong password.
 
+## Run as a service on the Raspberry Pi
+
+So Open890RC starts automatically on every boot and restarts itself if it
+ever crashes:
+
+1. Create the target folder and copy the binary into it (adjust the source
+   path to wherever you downloaded/unzipped it):
+
+   ```sh
+   sudo mkdir -p /home/pi/open890rc
+   sudo cp ~/Downloads/open890rc_pi_arm64/open890rc /home/pi/open890rc/open890rc-pi
+   sudo chmod +x /home/pi/open890rc/open890rc-pi
+   ```
+
+2. Create the systemd service file:
+
+   ```sh
+   sudo nano /etc/systemd/system/open890rc.service
+   ```
+
+   Paste this content, then save (Ctrl+O, Enter, Ctrl+X):
+
+   ```ini
+   [Unit]
+   Description=open890rc - web remote control for Kenwood TS-890S
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   Type=simple
+   User=pi
+   Group=pi
+   WorkingDirectory=/home/pi/open890rc
+   ExecStart=/home/pi/open890rc/open890rc-pi
+   Restart=always
+   RestartSec=3
+   SupplementaryGroups=dialout
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+3. Enable and start it:
+
+   ```sh
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now open890rc.service
+   ```
+
+4. Check it's running:
+
+   ```sh
+   systemctl status open890rc.service
+   journalctl -u open890rc -f
+   ```
+
+Credentials via options/environment variables are not needed; after setup in
+the browser the service stores them itself in `open890rc-config.json`. If
+you still want to set them via variables, add an `EnvironmentFile=` line to
+the `[Service]` section above.
+
+(If you build from source, the `deploy/` folder in the repository has this
+same unit file and an `install_service_pi.sh` script that does the copy and
+`systemctl enable --now` for you — that folder is not part of the release
+downloads, which only contain the binary, so the manual steps above are for
+everyone else.)
+
 ## Building
 
 You need Go (see `go.mod`). The program has no C dependencies, so it can be

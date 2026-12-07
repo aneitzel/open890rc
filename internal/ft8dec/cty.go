@@ -22,12 +22,13 @@ var (
 	// and the lookup tables themselves, which ReloadCountryData can replace
 	// at any time from a different goroutine (the web UI's country-DB
 	// upload) while callCountry keeps reading them from decode goroutines.
-	ctyMu     sync.RWMutex
-	ctyLoaded bool
-	ctyPrefix map[string]string // prefix -> country
-	ctyExact  map[string]string // whole call sign ("=CALL" entries) -> country
-	ctyMaxLen int
-	ctyLatLon map[string]ctyPoint // country -> its cty.dat reference point (square-middle accuracy, see CountryLatLon)
+	ctyMu        sync.RWMutex
+	ctyLoaded    bool
+	ctyPrefix    map[string]string // prefix -> country
+	ctyExact     map[string]string // whole call sign ("=CALL" entries) -> country
+	ctyMaxLen    int
+	ctyLatLon    map[string]ctyPoint // country -> its cty.dat reference point (square-middle accuracy, see CountryLatLon)
+	ctyContinent map[string]string   // country -> continent code (EU/NA/SA/AS/OC/AF/AN), cty.dat's own 4th header field
 )
 
 // ctyPoint is one country's reference coordinate from cty.dat's header line, in standard
@@ -40,9 +41,10 @@ var ctyOverride = regexp.MustCompile(`[\(\[<\{~].*$`) // (CQ) [ITU] <lat/lon> {c
 
 // parseCty reads one cty.dat-formatted string into fresh lookup tables (used
 // both for the embedded default and for a freshly uploaded replacement).
-func parseCty(data string) (prefix, exact map[string]string, maxLen int, latLon map[string]ctyPoint) {
+func parseCty(data string) (prefix, exact map[string]string, maxLen int, latLon map[string]ctyPoint, continent map[string]string) {
 	prefix, exact = map[string]string{}, map[string]string{}
 	latLon = map[string]ctyPoint{}
+	continent = map[string]string{}
 	var country string
 	for _, line := range strings.Split(data, "\n") {
 		line = strings.TrimRight(line, "\r")
@@ -55,6 +57,12 @@ func parseCty(data string) (prefix, exact map[string]string, maxLen int, latLon 
 				continue
 			}
 			country = strings.TrimSpace(fields[0])
+			// fields[3] is the continent code (EU/NA/SA/AS/OC/AF/AN).
+			if len(fields) > 3 {
+				if c := strings.TrimSpace(fields[3]); c != "" {
+					continent[country] = c
+				}
+			}
 			// fields[4]/[5] are latitude/longitude when present; cty.dat gives
 			// longitude as degrees WEST of Greenwich, negated below to the usual
 			// East-positive convention (see ctyPoint's doc comment).
@@ -105,7 +113,7 @@ func ensureCtyLoaded() {
 	if ctyLoaded { // lost a race to load it, the winner already did
 		return
 	}
-	ctyPrefix, ctyExact, ctyMaxLen, ctyLatLon = parseCty(ctyData)
+	ctyPrefix, ctyExact, ctyMaxLen, ctyLatLon, ctyContinent = parseCty(ctyData)
 	ctyLoaded = true
 }
 
@@ -116,12 +124,12 @@ func ensureCtyLoaded() {
 // an error if the file looks empty/unusable (nothing is replaced in that
 // case).
 func ReloadCountryData(newData string) (int, error) {
-	prefix, exact, maxLen, latLon := parseCty(newData)
+	prefix, exact, maxLen, latLon, continent := parseCty(newData)
 	if len(prefix) == 0 && len(exact) == 0 {
 		return 0, fmt.Errorf("no country entries found in the uploaded file")
 	}
 	ctyMu.Lock()
-	ctyPrefix, ctyExact, ctyMaxLen, ctyLatLon = prefix, exact, maxLen, latLon
+	ctyPrefix, ctyExact, ctyMaxLen, ctyLatLon, ctyContinent = prefix, exact, maxLen, latLon, continent
 	ctyLoaded = true
 	ctyMu.Unlock()
 	return len(prefix) + len(exact), nil
@@ -133,6 +141,19 @@ var plainSuffix = map[string]bool{"P": true, "M": true, "MM": true, "AM": true, 
 // CallCountry is callCountry exported for callers outside this package (e.g. the DX cluster
 // spot feed's own country column, independent of the FT8 decoder's own use of callCountry).
 func CallCountry(call string) string { return callCountry(call) }
+
+// CallContinent returns a call sign's DXCC country's continent code (EU/NA/SA/AS/OC/AF/AN, cty.dat's
+// own codes), or "" when the country (or its continent) is unknown. For the DX cluster spot
+// feed's continent filter (Nutzer-Wunsch 2026-12-07).
+func CallContinent(call string) string {
+	country := callCountry(call)
+	if country == "" {
+		return ""
+	}
+	ctyMu.RLock()
+	defer ctyMu.RUnlock()
+	return ctyContinent[country]
+}
 
 // callCountry returns the country of a call sign ("" when unknown). For "PJ4/NA2AA" the shorter part in front of the slash is the
 // prefix that counts, for "DL1ABC/P" the suffix is ignored.

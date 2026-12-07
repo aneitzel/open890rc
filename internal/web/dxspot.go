@@ -2,10 +2,8 @@ package web
 
 import (
 	"encoding/json"
-	"strings"
 	"time"
 
-	"open890rc/internal/cat"
 	"open890rc/internal/dxcluster"
 	"open890rc/internal/ft8dec"
 )
@@ -24,48 +22,72 @@ const (
 )
 
 type dxSpotEntry struct {
-	Seq     uint64 `json:"seq"`
-	FreqHz  int    `json:"freqHz"`
-	DXCall  string `json:"dxCall"`
-	Spotter string `json:"spotter"`
-	Comment string `json:"comment"`
-	Mode    string `json:"mode"` // best-effort, inferred from Comment; "" if no keyword matched
-	Band    string `json:"band"` // cat.BandForFrequency(FreqHz)
-	T       int64  `json:"t"`    // unix milliseconds, when this server received it
-	Km      int    `json:"km,omitempty"` // distance from the own FT8 locator (same setting, same ft8dec.DistanceToCall as the FT8 window's own "km" column) to the DX call's DXCC country reference point; 0/omitted when the own locator is unset or the call's country is unknown. Frozen at push time -- a later change to the own locator does not retroactively recompute spots already in the backlog.
-	Country string `json:"country,omitempty"` // ft8dec.CallCountry(DXCall), same cty.dat lookup as the FT8 window's own "Land" column; "" if unknown
+	Seq            uint64 `json:"seq"`
+	FreqHz         int    `json:"freqHz"`
+	DXCall         string `json:"dxCall"`
+	Spotter        string `json:"spotter"`
+	Comment        string `json:"comment"`
+	Band           string `json:"band"` // dxBandForFrequency(FreqHz) -- NOT cat.BandForFrequency, see that function's own comment
+	T              int64  `json:"t"`    // unix milliseconds, when this server received it
+	Km             int    `json:"km,omitempty"` // distance from the own FT8 locator (same setting, same ft8dec.DistanceToCall as the FT8 window's own "km" column) to the DX call's DXCC country reference point; 0/omitted when the own locator is unset or the call's country is unknown. Frozen at push time -- a later change to the own locator does not retroactively recompute spots already in the backlog. Not shown as its own table column any more (Nutzer-Wunsch 2026-12-06, the new "Land" column replaced it) but still computed/sent, cheap and may be wanted again later.
+	Country        string `json:"country,omitempty"`        // ft8dec.CallCountry(DXCall), same cty.dat lookup as the FT8 window's own "Land" column; "" if unknown
+	SpotterCountry string `json:"spotterCountry,omitempty"` // ft8dec.CallCountry(Spotter) -- the spotting station's own DXCC country, a separate "Land" column from Country above (Nutzer-Wunsch 2026-12-06: deliberately two distinct Land columns, one per callsign)
+	Continent      string `json:"continent,omitempty"`      // ft8dec.CallContinent(DXCall), cty.dat's own continent code (EU/NA/SA/AS/OC/AF/AN) for the DX call -- not the spotter's, see app.js's continent filter (Nutzer-Wunsch 2026-12-07)
 }
 
-// dxModeKeywords: checked in order, first (case-insensitive) substring match
-// in the spot's comment wins. More specific tokens first so e.g. "PSK31"
-// is not swallowed by a hypothetical later bare "PSK" rule running first.
-var dxModeKeywords = []string{"FT8", "FT4", "JS8", "RTTY", "PSK31", "PSK63", "PSK", "SSTV", "CW", "USB", "LSB", "SSB", "AM", "FM"}
+// dxBands: the full amateur allocation 137 kHz-70 MHz, independent of
+// cat.BandForFrequency (that one is explicitly scoped to the TS-890's own
+// current-band label and only covers 1.8-50 MHz -- deliberately not reused
+// here, a DX cluster spot can be on any band the operator's station covers,
+// not just the ones the radio itself can tune to band-edges of). Anything
+// outside these ranges gets "GEN", same catch-all name cat.BandForFrequency
+// uses, for a consistent look between the two unrelated band fields this
+// project has. Mirrored by hand in app.js's DX_BANDS for the filter
+// checkboxes (same "small, rarely touched list" precedent as DX_MODES).
+var dxBands = []struct {
+	name          string
+	lowHz, highHz int
+}{
+	{"2200m", 135700, 137800},
+	{"630m", 472000, 479000},
+	{"160m", 1800000, 2000000},
+	{"80m", 3500000, 4000000},
+	{"60m", 5330500, 5406400},
+	{"40m", 7000000, 7300000},
+	{"30m", 10100000, 10150000},
+	{"20m", 14000000, 14350000},
+	{"17m", 18068000, 18168000},
+	{"15m", 21000000, 21450000},
+	{"12m", 24890000, 24990000},
+	{"10m", 28000000, 29700000},
+	{"6m", 50000000, 54000000},
+	{"4m", 70000000, 70500000},
+}
 
-// dxInferMode guesses the mode from a spot's free-text comment (the DX
-// cluster protocol has no structured mode field) -- "?" if no keyword
-// matched, which still has its own "unknown" entry in the browser's Mode
-// filter rather than being hidden.
-func dxInferMode(comment string) string {
-	upper := strings.ToUpper(comment)
-	for _, kw := range dxModeKeywords {
-		if strings.Contains(upper, kw) {
-			return kw
+// dxBandForFrequency returns the amateur band name containing hz, or "GEN" if
+// none match (see dxBands' own comment for why this is a separate table from
+// cat.BandForFrequency).
+func dxBandForFrequency(hz int) string {
+	for _, b := range dxBands {
+		if hz >= b.lowHz && hz <= b.highHz {
+			return b.name
 		}
 	}
-	return "?"
+	return "GEN"
 }
 
 func dxSpotPayload(sp dxcluster.Spot, seq uint64, ownLocator string) dxSpotEntry {
 	e := dxSpotEntry{
-		Seq:     seq,
-		FreqHz:  sp.FreqHz,
-		DXCall:  sp.DXCall,
-		Spotter: sp.Spotter,
-		Comment: sp.Comment,
-		Mode:    dxInferMode(sp.Comment),
-		Band:    cat.BandForFrequency(sp.FreqHz),
-		T:       sp.ReceivedAt.UnixMilli(),
-		Country: ft8dec.CallCountry(sp.DXCall),
+		Seq:            seq,
+		FreqHz:         sp.FreqHz,
+		DXCall:         sp.DXCall,
+		Spotter:        sp.Spotter,
+		Comment:        sp.Comment,
+		Band:           dxBandForFrequency(sp.FreqHz),
+		T:              sp.ReceivedAt.UnixMilli(),
+		Country:        ft8dec.CallCountry(sp.DXCall),
+		SpotterCountry: ft8dec.CallCountry(sp.Spotter),
+		Continent:      ft8dec.CallContinent(sp.DXCall),
 	}
 	if ownLocator != "" {
 		if km, ok := ft8dec.DistanceToCall(ownLocator, sp.DXCall); ok {
