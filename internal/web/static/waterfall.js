@@ -1109,24 +1109,29 @@
     // same face as the desktop clock
     overlayCtx.font = `500 ${cssPx}px "Helvetica Neue", Arial, system-ui, sans-serif`;
     overlayCtx.textBaseline = "top";
-    // dark rounded plate behind each label (55 % black) for readability
-    const plate = (text, x, align) => {
+    // Dark rounded plate behind each label (55 % black) for readability -- textTopY defaults to
+    // padY (the corner frequency labels' own fixed row) but is overridable for labels drawn
+    // elsewhere (the DX spot markers below, at their own lane's y). Doesn't reset fillStyle any
+    // more (used to hardcode the corner labels' own blue) -- callers set their own colour for
+    // the text right after calling this, since different labels now use different colours.
+    const plate = (text, x, align, textTopY = padY) => {
       const tw = overlayCtx.measureText(text).width;
       const px = cssPx * 0.35, py = cssPx * 0.15;
-      const left = (align === "left" ? x : x - tw) - px;
+      const left = (align === "left" ? x : align === "right" ? x - tw : x - tw / 2) - px;
       const w = tw + px * 2, h = cssPx + py * 2;
       overlayCtx.fillStyle = "rgba(0, 0, 0, 0.55)";
       overlayCtx.beginPath();
-      if (overlayCtx.roundRect) overlayCtx.roundRect(left, padY - py, w, h, h / 2.5);
-      else overlayCtx.rect(left, padY - py, w, h);
+      if (overlayCtx.roundRect) overlayCtx.roundRect(left, textTopY - py, w, h, h / 2.5);
+      else overlayCtx.rect(left, textTopY - py, w, h);
       overlayCtx.fill();
-      overlayCtx.fillStyle = "#2b9fcc";
     };
     plate(loMHz, padX, "left");
     overlayCtx.textAlign = "left";
+    overlayCtx.fillStyle = "#2b9fcc";
     overlayCtx.fillText(loMHz, padX, padY);
     plate(hiMHz, displayWidthPx - padX, "right");
     overlayCtx.textAlign = "right";
+    overlayCtx.fillStyle = "#2b9fcc";
     overlayCtx.fillText(hiMHz, displayWidthPx - padX, padY);
 
     // DX cluster spots within the displayed span: a short tick plus the
@@ -1137,20 +1142,49 @@
       const nowMs = Date.now();
       overlayCtx.textAlign = "center";
       overlayCtx.font = `500 ${cssPx}px "Helvetica Neue", Arial, system-ui, sans-serif`;
-      for (const sp of dxSpotsActive) {
-        const offsetHz = sp.freqHz - vfoHz;
-        if (Math.abs(offsetHz) > spanHz / 2) continue;
-        const cx = (0.5 + offsetHz / spanHz) * displayWidthPx;
+      // Deduped by exact frequency, newest wins (Nutzer-Wunsch 2026-12-07: "ein neuerer Eintrag
+      // für die gleiche Frequenz soll einen älteren überschreiben") -- see
+      // dxSpotsInSpanDeduped's own comment (dxSpotsActive can be in any sort order the user
+      // picked for the table, so "first/last in the array" can't be assumed to mean "newest").
+      // Lane assignment left-to-right so close-together spots get shifted onto separate rows
+      // instead of their ticks/callsigns overlapping (Nutzer-Wunsch 2026-12-07: "Liegen
+      // Einträge dicht beieinander bitte so darstellen das sie sich nicht überdecken (vertikal
+      // verschoben)") -- classic greedy label-collision-avoidance: sorted by x, each marker
+      // takes the first lane whose last-used-right-edge is clear of its own left edge.
+      const placed = dxSpotsInSpanDeduped()
+        .map((sp) => {
+          const cx = (0.5 + (sp.freqHz - vfoHz) / spanHz) * displayWidthPx;
+          const halfW = overlayCtx.measureText(sp.dxCall).width / 2 + cssPx * 0.3;
+          return { sp, cx, halfW };
+        })
+        .sort((a, b) => a.cx - b.cx);
+      const laneRightEdge = [];
+      const rowHeight = cssPx * 1.3;
+      for (const m of placed) {
+        let lane = 0;
+        while (laneRightEdge[lane] !== undefined && m.cx - m.halfW < laneRightEdge[lane]) lane++;
+        laneRightEdge[lane] = m.cx + m.halfW;
+        m.lane = lane;
+      }
+      for (const { sp, cx, lane } of placed) {
         const frac = Math.max(0, Math.min(1, (nowMs - sp.t) / dxSpotsMaxAgeMs));
         overlayCtx.globalAlpha = 1 - frac * 0.75;
         overlayCtx.strokeStyle = "#5dcaa5";
-        overlayCtx.fillStyle = "#5dcaa5";
         overlayCtx.lineWidth = 1.5;
+        const y = padY + lane * rowHeight;
+        const textTopY = y + cssPx * 0.9;
         overlayCtx.beginPath();
-        overlayCtx.moveTo(cx, padY);
-        overlayCtx.lineTo(cx, padY + cssPx * 0.8);
+        overlayCtx.moveTo(cx, y);
+        overlayCtx.lineTo(cx, y + cssPx * 0.8);
         overlayCtx.stroke();
-        overlayCtx.fillText(sp.dxCall, cx, padY + cssPx * 0.9);
+        // Dark backing plate behind the callsign (Nutzer-Report 2026-12-07: "sehen verschwommen
+        // aus") -- same plate() the corner frequency labels already use for the same reason,
+        // just at this marker's own lane position instead of the fixed corner row. Without it
+        // the green text sat directly on the busy, multi-coloured spectrum/waterfall trace
+        // underneath, which reads as "blurry" even though the glyphs themselves render crisply.
+        plate(sp.dxCall, cx, "center", textTopY);
+        overlayCtx.fillStyle = "#5dcaa5";
+        overlayCtx.fillText(sp.dxCall, cx, textTopY);
       }
       overlayCtx.globalAlpha = 1;
     }
@@ -1250,6 +1284,21 @@
     drawOverlay();
   };
 
+  // Spots currently in span, deduped by exact frequency (newest wins) -- shared by drawOverlay's
+  // own marker drawing and dxFindNearestMarker below, so a hover/click can never land on a
+  // stale duplicate that drawOverlay itself no longer draws (Nutzer-Wunsch 2026-12-07, see
+  // drawOverlay's own comment on the DX marker block for the full reasoning).
+  function dxSpotsInSpanDeduped() {
+    const byFreq = new Map();
+    for (const sp of dxSpotsActive) {
+      const offsetHz = sp.freqHz - vfoHz;
+      if (Math.abs(offsetHz) > spanHz / 2) continue;
+      const existing = byFreq.get(sp.freqHz);
+      if (!existing || sp.t > existing.t) byFreq.set(sp.freqHz, sp);
+    }
+    return [...byFreq.values()];
+  }
+
   // Shared by the click handler (tune to the nearest spot) and the mousemove handler further
   // below (tooltip for the nearest spot) -- same cx formula drawOverlay uses to draw the
   // markers, both in CSS-pixel space off the same bounding rect, so a direct distance
@@ -1259,9 +1308,8 @@
     const x = clientX - rect.left;
     let best = null;
     let bestDist = Infinity;
-    for (const sp of dxSpotsActive) {
+    for (const sp of dxSpotsInSpanDeduped()) {
       const offsetHz = sp.freqHz - vfoHz;
-      if (Math.abs(offsetHz) > spanHz / 2) continue;
       const cx = (0.5 + offsetHz / spanHz) * rect.width;
       const dist = Math.abs(cx - x);
       if (dist < bestDist) {
@@ -1295,9 +1343,11 @@
   // "ein einer Zeile anzeigen, nicht umbrechen und auch keine Zeitverzögerung beim hover") --
   // the browser's own title tooltip has a fixed OS-level show delay and can wrap onto several
   // lines, neither of which CSS/JS can override. This shows/moves instantly with the pointer.
-  // Single-line is now the default (CSS max-width + normal wrapping, not a hard nowrap) -- a
-  // follow-up Nutzer-Wunsch allows it to break onto a second line if it would otherwise not fit
-  // in the browser window, see .dxspot-tooltip's own comment in style.css.
+  // Always a single line (CSS nowrap, see .dxspot-tooltip in style.css) -- an intermediate
+  // version allowed wrapping onto a second line when too wide for the window, but a follow-up
+  // Nutzer-Wunsch (2026-12-07) replaced that with repositioning instead: if it would overflow
+  // the right edge of the window, it's placed to the LEFT of the pointer instead of the right,
+  // so the text itself never wraps or gets clipped.
   const dxTooltipEl = document.getElementById("dxspot-tooltip");
   // overlay's own `title` (the generic "Signal anklicken..." hint) must not pop up on top of our
   // custom tooltip while one is shown (Nutzer-Report 2026-12-07) -- remembered once so it can be
@@ -1318,10 +1368,19 @@
     }
     overlay.title = "";
     dxTooltipEl.textContent = dxSpotTooltipText(sp);
+    dxTooltipEl.hidden = false; // must be visible first -- offsetWidth below would read 0 otherwise
     const wrapRect = overlay.parentElement.getBoundingClientRect();
-    dxTooltipEl.style.left = `${event.clientX - wrapRect.left + 12}px`;
+    // Flip to the left of the pointer when the default (right of the pointer) placement would
+    // overflow the browser window's right edge, instead of letting it wrap or get clipped
+    // (Nutzer-Wunsch 2026-12-07). Window-relative, not wrapRect-relative, since the waterfall
+    // panel itself can be narrower than the window (desktop layout).
+    const tipWidth = dxTooltipEl.offsetWidth;
+    let left = event.clientX - wrapRect.left + 12;
+    if (event.clientX + 12 + tipWidth > window.innerWidth) {
+      left = event.clientX - wrapRect.left - 12 - tipWidth;
+    }
+    dxTooltipEl.style.left = `${Math.max(0, left)}px`;
     dxTooltipEl.style.top = `${event.clientY - wrapRect.top + 12}px`;
-    dxTooltipEl.hidden = false;
   });
   overlay.addEventListener("mouseleave", () => {
     dxTooltipEl.hidden = true;
@@ -1341,12 +1400,14 @@
     // anklickbar sein und auf den gemeldete Frequenz ... abstimmen") -- closest marker within a
     // small tolerance wins over the generic click-to-tune-by-pixel below, since a spot's own
     // exact frequency is more useful than whatever arbitrary 0.5 kHz step the click position
-    // happens to round to. (A DX cluster spot's mode used to also be set here, via a best-effort
-    // guess from the free-text comment -- removed 2026-12-06, Nutzer-Wunsch: that guess was
-    // unreliable and is gone from the feature entirely now.)
+    // happens to round to. Also sets the radio's mode now (Nutzer-Wunsch 2026-12-07), via
+    // hamrcTuneToFreqAndMode (app.js) -- a band-plan/frequency-derived guess (dxInferModeFromFreq
+    // server-side), replacing the free-text-comment guess that used to live here and was removed
+    // 2026-12-06 for being unreliable.
     const nearest = dxFindNearestMarker(event.clientX, rect);
     if (nearest) {
-      window.hamrcTuneToFreq(nearest.freqHz, true);
+      if (window.hamrcTuneToFreqAndMode) window.hamrcTuneToFreqAndMode(nearest.freqHz, nearest.mode, true);
+      else window.hamrcTuneToFreq(nearest.freqHz, true);
       return;
     }
     const fraction = (event.clientX - rect.left) / rect.width;

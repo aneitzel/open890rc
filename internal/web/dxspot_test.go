@@ -10,6 +10,30 @@ import (
 	"open890rc/internal/state"
 )
 
+func TestDXInferModeFromFreq(t *testing.T) {
+	cases := []struct {
+		hz   int
+		want string
+	}{
+		{7150000, "LSB"}, // Nutzer-Beispiel: 7150 kHz = LSB
+		{7030000, "CW"},  // Nutzer-Beispiel: 7030 kHz = CW
+		{7050000, "DATA"},
+		{7074000, "FT8"}, // sits inside the 40m DATA segment but the FT8 calling-freq check wins
+		{14074000, "FT8"},
+		{14200000, "USB"}, // above 10 MHz: USB
+		{14010000, "CW"},
+		{10136000, "FT8"}, // 30m, a WARC (no-phone) band
+		{10105000, "CW"},
+		{5370000, "USB"}, // 60m: USB despite being below 10 MHz, the one standard exception
+		{500000, ""}, // below every known segment (e.g. far outside any ham band)
+	}
+	for _, c := range cases {
+		if got := dxInferModeFromFreq(c.hz); got != c.want {
+			t.Errorf("dxInferModeFromFreq(%d) = %q, want %q", c.hz, got, c.want)
+		}
+	}
+}
+
 func TestDXBandForFrequency(t *testing.T) {
 	cases := []struct {
 		hz   int

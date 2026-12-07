@@ -33,6 +33,7 @@ type dxSpotEntry struct {
 	Country        string `json:"country,omitempty"`        // ft8dec.CallCountry(DXCall), same cty.dat lookup as the FT8 window's own "Land" column; "" if unknown
 	SpotterCountry string `json:"spotterCountry,omitempty"` // ft8dec.CallCountry(Spotter) -- the spotting station's own DXCC country, a separate "Land" column from Country above (Nutzer-Wunsch 2026-12-06: deliberately two distinct Land columns, one per callsign)
 	Continent      string `json:"continent,omitempty"`      // ft8dec.CallContinent(DXCall), cty.dat's own continent code (EU/NA/SA/AS/OC/AF/AN) for the DX call -- not the spotter's, see app.js's continent filter (Nutzer-Wunsch 2026-12-07)
+	Mode           string `json:"mode,omitempty"`           // dxInferModeFromFreq(FreqHz) -- band-plan-derived guess (CW/DATA/LSB/USB/FT8), see dxmode.go's own comment for the IARU-region caveat; replaces the removed free-text comment guess
 }
 
 // dxBands: the full amateur allocation 137 kHz-70 MHz, independent of
@@ -88,6 +89,7 @@ func dxSpotPayload(sp dxcluster.Spot, seq uint64, ownLocator string) dxSpotEntry
 		Country:        ft8dec.CallCountry(sp.DXCall),
 		SpotterCountry: ft8dec.CallCountry(sp.Spotter),
 		Continent:      ft8dec.CallContinent(sp.DXCall),
+		Mode:           dxInferModeFromFreq(sp.FreqHz),
 	}
 	if ownLocator != "" {
 		if km, ok := ft8dec.DistanceToCall(ownLocator, sp.DXCall); ok {

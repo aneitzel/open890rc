@@ -572,16 +572,31 @@
         <!-- Collapsible filter panel (Nutzer-Wunsch 2026-12-06): defaults closed to save
              space, per-band checkboxes (all checked by default) plus a free-text field
              matching across every column -- see dxBuildCheckGroup/dxRowSearchText in app.js.
-             The mode-group filter (Phone/CW/DIGI/Unbekannt) was removed 2026-12-06 along with
-             mode-guessing itself (Nutzer-Wunsch: the guess was unreliable). Continent filter
+             A mode-group filter (Phone/CW/DIGI/Unbekannt) based on a free-text comment guess
+             was removed 2026-12-06 (Nutzer-Wunsch: the guess was unreliable); the mode filter
+             below is back 2026-12-07 on a different, more precise basis -- a band-plan/frequency
+             guess (dxInferModeFromFreq server-side), not the comment text. Continent filter
              added 2026-12-07 (Nutzer-Wunsch) -- matches the DX call's own continent (the
              "Land" column's continent, not the spotter's), same checked-by-default/persisted
              convention as the band group. -->
+        <!-- Each filter group on its own line with a small descriptor in front (Nutzer-Wunsch
+             2026-12-07: "Band" / "Kontinent" / "Mode", in that row order) instead of the
+             previous single wrapping row of all three groups mixed together. -->
         <details id="dxspot-filters" class="dxspot-filters">
           <summary data-i18n>Filter</summary>
           <div class="dxspot-filter-groups">
-            <div id="dxspot-band-checks" class="dxspot-check-group" aria-label="Band Filter"></div>
-            <div id="dxspot-continent-checks" class="dxspot-check-group" aria-label="Kontinent Filter"></div>
+            <div class="dxspot-filter-row">
+              <span class="dxspot-filter-row-label" data-i18n>Band</span>
+              <div id="dxspot-band-checks" class="dxspot-check-group" aria-label="Band Filter"></div>
+            </div>
+            <div class="dxspot-filter-row">
+              <span class="dxspot-filter-row-label" data-i18n>Kontinent</span>
+              <div id="dxspot-continent-checks" class="dxspot-check-group" aria-label="Kontinent Filter"></div>
+            </div>
+            <div class="dxspot-filter-row">
+              <span class="dxspot-filter-row-label" data-i18n>Mode</span>
+              <div id="dxspot-mode-checks" class="dxspot-check-group" aria-label="Mode Filter"></div>
+            </div>
           </div>
           <input type="text" id="dxspot-call-filter" class="dxspot-search" data-i18n-placeholder placeholder="Suche" autocomplete="off" spellcheck="false">
         </details>
@@ -1217,7 +1232,7 @@
 <div id="dxcluster-settings-overlay" class="overlay" hidden>
   <div class="overlay-panel">
     <h2 data-i18n>DX Cluster Einstellungen</h2>
-    <p class="rf2k-experimental-notice" data-i18n>DX Cluster Anbindung ist experimental. Viele Cluster benötigen einen entsprechenden Login. Bitte ausfüllen.</p>
+    <p class="rf2k-experimental-notice" data-i18n>DX Cluster Anbindung ist experimental. In der Regel wird ein Login benötigt. Die Betriebsart wird aus dem Bandplan berechnet.</p>
     <div class="field-pair">
       <label data-i18n>DX Cluster Host
         <input type="text" id="dx-host" autocomplete="off" placeholder="dxcluster.net">

@@ -696,15 +696,14 @@ main {
 }
 
 /* DX spot hover tooltip (Nutzer-Wunsch 2026-12-06): follows the pointer instantly, positioned in
-   waterfall.js. Single line by default -- no fixed width/nowrap, so a shrink-to-fit element
-   normally sizes exactly to its one-line content -- but allowed to wrap onto a second line
-   instead of overflowing the browser window (Nutzer-Wunsch 2026-12-07: "darf es umgebrochen
-   werden auf eine neue Zeile") once content width would exceed max-width. */
+   waterfall.js. Always a single line (white-space:nowrap) -- an intermediate version allowed
+   wrapping onto a second line near the window edge, replaced 2026-12-07 by having waterfall.js
+   reposition the tooltip to the left of the pointer instead, so the text itself never wraps. */
 .dxspot-tooltip {
   position: absolute;
   z-index: 20;
   pointer-events: none;
-  max-width: calc(100vw - 24px);
+  white-space: nowrap;
   background: rgba(10, 10, 10, 0.92);
   color: var(--text);
   border: 1px solid rgba(255, 255, 255, 0.25);
@@ -3546,6 +3545,20 @@ main #pa-oper-button.active {
   background: linear-gradient(#2a2a2d, #19191b);
   color: rgb(170, 230, 120);
 }
+/* DX and FT8 buttons' LEDs match the PA power button's green (Nutzer-Wunsch 2026-12-07, revised
+   from an initial match to the DX spot spectrum marker colour) instead of the generic amber
+   every other lit key uses -- same rgb(128,218,72)/rgb(170,230,120) pair as #pa-power-button
+   above. */
+main #dx-button.active::before,
+main #ft8-button.active::before {
+  background: rgb(128, 218, 72);
+  box-shadow: 0 0 6px rgba(128, 218, 72, 0.7);
+}
+main #dx-button.active,
+main #ft8-button.active {
+  background: linear-gradient(#2a2a2d, #19191b);
+  color: rgb(170, 230, 120);
+}
 main > :not(.status-row):not(.waterfall-row) .btn-group button:active {
   transform: translateY(1px);
   box-shadow: none;
@@ -5964,11 +5977,27 @@ main.controls-off #scope-toggle-button.active {
   color: rgba(255, 255, 255, 0.6);
   user-select: none;
 }
+/* Each filter group gets its own line with a small descriptor in front (Nutzer-Wunsch
+   2026-12-07: "Band" / "Kontinent" / "Mode") instead of one wrapping row mixing all groups
+   together. */
 .dxspot-filter-groups {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem 0.7rem;
+  flex-direction: column;
+  gap: 0.25rem;
   padding: 0 0.6rem 0.3rem;
+}
+.dxspot-filter-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.dxspot-filter-row-label {
+  flex: 0 0 auto;
+  min-width: 4rem;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 .dxspot-check-group {
   display: flex;
@@ -6048,6 +6077,7 @@ main.controls-off #scope-toggle-button.active {
   --dx-w-de: 64px;
   --dx-w-scountry: 72px;
   --dx-w-freq: 68px;
+  --dx-w-mode: 44px;
   --dx-w-comment: 160px;
   --dx-w-country: 72px;
   --dx-w-time: 56px;
@@ -6062,6 +6092,8 @@ main.controls-off #scope-toggle-button.active {
 .dxspot-col-dx a:hover { text-decoration: underline; }
 .dxspot-col-freq,
 .dxspot-cols .dxspot-col-freq { flex: 0 0 var(--dx-w-freq); text-align: right; }
+.dxspot-col-mode,
+.dxspot-cols .dxspot-col-mode { flex: 0 0 var(--dx-w-mode); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dxspot-col-comment,
 .dxspot-cols .dxspot-col-comment { flex: 0 0 var(--dx-w-comment); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dxspot-col-country,

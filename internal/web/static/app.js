@@ -509,6 +509,21 @@ window.hamrcTuneToFreq = function (hz, fromScope) {
   sendSetFreq(currentHz);
 };
 
+// DX spot's band-plan-derived mode (sp.mode, dxInferModeFromFreq server-side) mapped to the
+// TS-890's own mode names (Nutzer-Wunsch 2026-12-07: "soll der TS890 beim Anklicken eines
+// Eintrags auch die MOD entsprechend setzen") -- only for the cases confident enough to act on:
+// LSB/USB/CW map straight across, FT8 maps to USB-D (the radio has no dedicated "FT8" mode, USB
+// Data is what's actually used to receive it). The generic "DATA" bucket (RTTY/PSK/other digital
+// modes sharing the same narrow sub-segment) and "" (unknown/out of any mapped segment) are
+// deliberately left out -- plain RTTY in particular traditionally uses the radio's own dedicated
+// FSK mode, not LSB-D/USB-D, so guessing a single mode for "DATA" would be too likely wrong.
+const DX_MODE_TO_RADIO_MODE = { LSB: "LSB", USB: "USB", CW: "CW", FT8: "USB-D" };
+window.hamrcTuneToFreqAndMode = function (hz, mode, fromScope) {
+  window.hamrcTuneToFreq(hz, fromScope);
+  const radioMode = DX_MODE_TO_RADIO_MODE[mode];
+  if (radioMode) send({ type: "setMode", mode: radioMode });
+};
+
 // Bridge for audio.js's repurposed lock-screen skip/seek buttons (Nutzer-
 // Wunsch, 2026-09-29) — steps the VFO by a relative amount instead of tuning
 // to an absolute frequency, otherwise the same split/optimistic-update path
@@ -7375,6 +7390,9 @@ const ft8LogEl = document.getElementById("ft8-log");
 const ft8ColsEl = document.getElementById("ft8-cols");
 const ft8CountEl = document.getElementById("ft8-count");
 const FT8_POS_KEY = "open890rc.ft8Pos";
+// Same separate pill/panel positions as DX_PILL_POS_KEY above (Nutzer-Report 2026-12-07, same
+// bug confirmed in the FT8 window too).
+const FT8_PILL_POS_KEY = "open890rc.ft8PillPos";
 const FT8_SIZE_KEY = "open890rc.ft8Size";
 let ft8On = false;
 let ft8Open = false;
@@ -7660,10 +7678,29 @@ function ft8History(slots) {
   for (const sl of slots) ft8PushSlot(sl);
   ft8Render();
 }
+function ft8PosKeyForState() {
+  return ft8Open ? FT8_POS_KEY : FT8_PILL_POS_KEY;
+}
+function ft8LoadPos(key) {
+  try {
+    const p = JSON.parse(localStorage.getItem(key) || "null");
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return p;
+  } catch (e) {
+    // fall through to null (default CSS position)
+  }
+  return null;
+}
 function ft8ApplyOpen() {
   ft8Panel.hidden = !ft8Open;
   ft8Pill.hidden = ft8Open;
-  if (ft8Open) ft8Clamp();
+  // Panel and pill each keep their OWN remembered position (Nutzer-Report 2026-12-07: "lege die
+  // Pille zurecht, klappe das Fenster auf, beim nächsten Minimieren ist die Pille wieder
+  // woanders") -- see DX_PILL_POS_KEY's own comment for the shared root cause with the DX spot
+  // window. Falls back to just re-clamping the current position if this state was never placed
+  // before.
+  const p = ft8LoadPos(ft8PosKeyForState());
+  if (p) ft8Place(p.x, p.y);
+  else ft8Clamp();
 }
 // Switched on/off for everybody (setFt8 in web.go); the window opens the
 // first time it comes on (same idea as chat auto-reopening for a message)
@@ -7706,12 +7743,6 @@ function ft8Place(x, y) {
   ft8El.style.right = "auto";
   ft8Clamp();
 }
-try {
-  const p = JSON.parse(localStorage.getItem(FT8_POS_KEY) || "null");
-  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) ft8Place(p.x, p.y);
-} catch (e) {
-  // default position (CSS: bottom right)
-}
 // drag by the pill or the panel header (not by its minimise button); a click without moving opens/closes - same pattern as chatDragHandle above, not shared with it (ft8 has no phone layout to special-case, not worth a shared parameterised helper for two call sites)
 function ft8DragHandle(el, onClick) {
   let sx = 0;
@@ -7743,7 +7774,7 @@ function ft8DragHandle(el, onClick) {
     down = false;
     if (moved) {
       try {
-        localStorage.setItem(FT8_POS_KEY, JSON.stringify({ x: parseFloat(ft8El.style.left), y: parseFloat(ft8El.style.top) }));
+        localStorage.setItem(ft8PosKeyForState(), JSON.stringify({ x: parseFloat(ft8El.style.left), y: parseFloat(ft8El.style.top) }));
       } catch (e) {
         // the drag still works, just won't persist
       }
@@ -7901,6 +7932,7 @@ const dxColsEl = document.getElementById("dxspot-cols");
 const dxCountEl = document.getElementById("dxspot-count");
 const dxBandChecksEl = document.getElementById("dxspot-band-checks");
 const dxContinentChecksEl = document.getElementById("dxspot-continent-checks");
+const dxModeChecksEl = document.getElementById("dxspot-mode-checks");
 const dxCallFilter = document.getElementById("dxspot-call-filter");
 const dxOverlayCheckbox = document.getElementById("dxspot-overlay-checkbox");
 const dxAgeSlider = document.getElementById("dxspot-age-slider");
@@ -7909,7 +7941,16 @@ const dxOpacitySlider = document.getElementById("dxspot-opacity-slider");
 const dxOpacityValueEl = document.getElementById("dxspot-opacity-value");
 const dxSettingsOverlay = document.getElementById("dxcluster-settings-overlay");
 const dxLocalTimeCheckbox = document.getElementById("dxspot-local-time");
+// Panel and pill now remember their OWN position independently (Nutzer-Report 2026-12-07: "ich
+// lege [die Pille] mir zurecht, klappe das Fenster wieder auf und beim nächsten klein machen ist
+// die Pille wieder woanders") -- DX_POS_KEY (unrenamed, existing saved values stay valid) is the
+// PANEL's own position, DX_PILL_POS_KEY a new, separate one for the minimized pill. Before this
+// fix both shared one #dxspot element's left/top: opening the (much bigger) panel at the pill's
+// saved spot could push it off-screen, triggering dxClamp() to silently shift the shared
+// position -- which then became the new "pill" position on the next minimize, discarding
+// wherever the user had actually dragged the pill to.
 const DX_POS_KEY = "open890rc.dxSpotPos";
+const DX_PILL_POS_KEY = "open890rc.dxSpotPillPos";
 const DX_SIZE_KEY = "open890rc.dxSpotSize";
 const DX_ENABLE_KEY = "open890rc.dxSpotEnabled"; // default off (a new feature, unlike Smooth/Max Hold which default on)
 const DX_OVERLAY_KEY = "open890rc.dxSpotOverlay";
@@ -7917,6 +7958,7 @@ const DX_AGE_KEY = "open890rc.dxSpotMaxAgeMin";
 const DX_OPACITY_KEY = "open890rc.dxSpotOpacity";
 const DX_BAND_FILTER_KEY = "open890rc.dxSpotBands";
 const DX_CONTINENT_FILTER_KEY = "open890rc.dxSpotContinents";
+const DX_MODE_FILTER_KEY = "open890rc.dxSpotModes";
 const DX_LOCAL_TIME_KEY = "open890rc.dxSpotLocalTime"; // default off: cluster times are UTC, shown as-is unless the user opts in
 let dxOpen = false;
 let dxSpots = []; // every spot received this session/from the backlog, newest first
@@ -7968,6 +8010,12 @@ const dxBandChecked = dxBuildCheckGroup(dxBandChecksEl, DX_BANDS, (b) => b, DX_B
 // band filter's "GEN" catch-all; labelled "Unbekannt" (already an existing i18n dict key).
 const DX_CONTINENTS = ["EU", "NA", "SA", "AS", "OC", "AF", "AN", "?"];
 const dxContinentChecked = dxBuildCheckGroup(dxContinentChecksEl, DX_CONTINENTS, (c) => (c === "?" ? "Unbekannt" : c), DX_CONTINENT_FILTER_KEY).checked;
+// Mode filter (Nutzer-Wunsch 2026-12-07), matching sp.mode (dxInferModeFromFreq server-side --
+// a band-plan/frequency guess, not the old unreliable free-text comment guess that was removed
+// 2026-12-06). "?" catches frequencies outside every known band-plan segment (e.g. 2200m/630m,
+// or simply a gap in the table), same "Unbekannt" convention as band/continent above.
+const DX_MODES = ["LSB", "USB", "CW", "FT8", "DATA", "?"];
+const dxModeChecked = dxBuildCheckGroup(dxModeChecksEl, DX_MODES, (m) => (m === "?" ? "Unbekannt" : m), DX_MODE_FILTER_KEY).checked;
 
 try {
   const v = localStorage.getItem(DX_ENABLE_KEY) === "1";
@@ -8074,10 +8122,27 @@ dxOpacitySlider.addEventListener("input", () => {
   }
 });
 
+function dxPosKeyForState() {
+  return dxOpen ? DX_POS_KEY : DX_PILL_POS_KEY;
+}
+function dxLoadPos(key) {
+  try {
+    const p = JSON.parse(localStorage.getItem(key) || "null");
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return p;
+  } catch (e) {
+    // fall through to null (default CSS position)
+  }
+  return null;
+}
 function dxApplyOpen() {
   dxPanel.hidden = !dxOpen;
   dxPill.hidden = dxOpen;
-  if (dxOpen) dxClamp();
+  // Each of panel/pill applies its OWN remembered position when it becomes the visible one, so
+  // dragging one never overwrites where the other was left (see DX_PILL_POS_KEY's own comment).
+  // Falls back to just re-clamping the current position if this state was never placed before.
+  const p = dxLoadPos(dxPosKeyForState());
+  if (p) dxPlace(p.x, p.y);
+  else dxClamp();
 }
 function dxClamp() {
   const wrap = dxEl.parentElement;
@@ -8093,12 +8158,6 @@ function dxPlace(x, y) {
   dxEl.style.bottom = "auto";
   dxEl.style.right = "auto";
   dxClamp();
-}
-try {
-  const p = JSON.parse(localStorage.getItem(DX_POS_KEY) || "null");
-  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) dxPlace(p.x, p.y);
-} catch (e) {
-  // default position (CSS)
 }
 // Same drag-handle shape as chatDragHandle/ft8DragHandle above, not shared with either (see ft8DragHandle's own comment on why a third copy beats a parameterised helper here)
 function dxDragHandle(el, onClick) {
@@ -8135,7 +8194,7 @@ function dxDragHandle(el, onClick) {
     down = false;
     if (moved) {
       try {
-        localStorage.setItem(DX_POS_KEY, JSON.stringify({ x: parseFloat(dxEl.style.left), y: parseFloat(dxEl.style.top) }));
+        localStorage.setItem(dxPosKeyForState(), JSON.stringify({ x: parseFloat(dxEl.style.left), y: parseFloat(dxEl.style.top) }));
       } catch (e) {}
     } else if (onClick) {
       onClick();
@@ -8180,6 +8239,22 @@ new ResizeObserver(() => {
 window.addEventListener("resize", dxClamp);
 dxApplyOpen();
 dxApplyEnabled();
+// dxApplyEnabled() above runs while app.js itself is still executing -- before the later
+// <script> tags (audio.js, waterfall.js) have run and registered window.hamrcSetDXSpotOverlayActive,
+// so its guarded call to that bridge silently no-ops on every page load, regardless of the saved
+// "Im Spektrum" setting (Nutzer-Report 2026-12-07: "Clustereinträge sind nicht immer im Spektrum
+// zu sehen, obwohl die Option beim Start an war -- disable/enable löst das Problem", exactly
+// because toggling the checkbox re-runs dxApplyEnabled() later, once the bridge actually exists).
+// A deferred re-call fixes it generically: a 0ms timeout still only fires once every remaining
+// synchronous <script> tag on the page has finished running (the event loop doesn't reach the
+// timer queue until then), so by the time this runs, the bridge is guaranteed to exist.
+// A 0ms setTimeout turned out NOT to reliably run after audio.js/waterfall.js have executed
+// (verified live: the bridge function still didn't exist yet when the timer fired) -- fetching
+// each subsequent external <script src> apparently queues its own tasks that can interleave with
+// the timer queue, so "schedule a macrotask" isn't the guarantee it looks like here. DOMContentLoaded
+// is: it fires only once the whole document, including every parser-blocking script tag below
+// this one, has finished executing.
+document.addEventListener("DOMContentLoaded", dxApplyEnabled);
 
 // Age-based colour, from fresh (full accent colour) to old (dimmed) over the
 // configured max-age window; spots past it are dropped entirely, not just
@@ -8193,7 +8268,7 @@ function dxAgeFrac(tMs) {
 // row, substring-tested against the search field -- simpler than per-column matching and
 // covers every field at once (band/both countries/dx/spotter/freq text/comment/time).
 function dxRowSearchText(sp) {
-  return [sp.band, sp.continent, sp.spotterCountry, sp.dxCall, sp.spotter, dxFormatFreq(sp.freqHz), sp.comment, sp.country, dxFormatTime(sp.t)]
+  return [sp.band, sp.mode, sp.continent, sp.spotterCountry, sp.dxCall, sp.spotter, dxFormatFreq(sp.freqHz), sp.comment, sp.country, dxFormatTime(sp.t)]
     .filter(Boolean)
     .join(" ")
     .toLowerCase();
@@ -8204,6 +8279,7 @@ function dxRowMatchesFilters(sp) {
   // on a dropped band would keep showing for any browser that had it checked before the removal.
   if (!DX_BANDS.includes(sp.band) || !dxBandChecked.has(sp.band)) return false;
   if (!dxContinentChecked.has(sp.continent || "?")) return false;
+  if (!dxModeChecked.has(sp.mode || "?")) return false;
   const q = dxCallFilter.value.trim().toLowerCase();
   if (q && !dxRowSearchText(sp).includes(q)) return false;
   return true;
@@ -8231,14 +8307,21 @@ const DX_COLUMNS = {
   de: { cls: "dxspot-col-de", label: "de" },
   scountry: { cls: "dxspot-col-scountry", label: "Land", sortCol: "spotterCountry" },
   freq: { cls: "dxspot-col-freq", label: "Frequenz", sortCol: "freqHz" },
+  // Mode (Nutzer-Wunsch 2026-12-07): back after the earlier free-text-comment guess was removed
+  // (2026-12-06, "unzuverlässig") -- this one comes from sp.mode, a band-plan/frequency-derived
+  // guess computed server-side (dxInferModeFromFreq in internal/web/dxmode.go), not from the
+  // comment text at all. Still a guess (segment boundaries differ by IARU region), just a more
+  // precise one.
+  mode: { cls: "dxspot-col-mode", label: "Mode", sortCol: "mode" },
   comment: { cls: "dxspot-col-comment", label: "Info" },
   country: { cls: "dxspot-col-country", label: "Land", sortCol: "country" },
   time: { cls: "dxspot-col-time", label: "Zeit" },
 };
-// Default order (Nutzer-Wunsch 2026-12-07): dx, dx's own country, freq, comment, then the
+// Default order (Nutzer-Wunsch 2026-12-07): dx, dx's own country, freq, mode, comment, then the
 // spotter's call/country, then time -- matches the arrangement the user settled on himself
-// while testing the drag-reorder feature.
-const DX_DEFAULT_COL_ORDER = ["dx", "country", "freq", "comment", "de", "scountry", "time"];
+// while testing the drag-reorder feature, with the restored mode column slotted in right after
+// the frequency it's derived from.
+const DX_DEFAULT_COL_ORDER = ["dx", "country", "freq", "mode", "comment", "de", "scountry", "time"];
 const DX_COL_ORDER_KEY = "open890rc.dxSpotColOrder";
 let dxColOrder = DX_DEFAULT_COL_ORDER.slice();
 try {
@@ -8264,6 +8347,8 @@ function dxCellText(id, sp) {
       return sp.spotterCountry || "";
     case "freq":
       return dxFormatFreq(sp.freqHz);
+    case "mode":
+      return sp.mode || "";
     case "comment":
       return sp.comment;
     case "country":
@@ -8285,6 +8370,7 @@ const DX_SORT = {
   spotterCountry: { get: (sp) => sp.spotterCountry || "", text: true },
   country: { get: (sp) => sp.country || "", text: true },
   freqHz: { get: (sp) => sp.freqHz, text: false },
+  mode: { get: (sp) => sp.mode || "", text: true },
 };
 function dxCmp(a, b) {
   const s = DX_SORT[dxSort.col];
@@ -8306,7 +8392,7 @@ function dxCmp(a, b) {
 // persisted per browser. Unlike FT8, EVERY column gets a handle here (not just all-but-
 // first/last): since columns can be dragged to any position there is no fixed "first"/"last" to
 // exempt from one.
-const DX_COL_W_MIN = { dx: 56, de: 48, scountry: 48, freq: 56, comment: 80, country: 48, time: 40 };
+const DX_COL_W_MIN = { dx: 56, de: 48, scountry: 48, freq: 56, mode: 40, comment: 80, country: 48, time: 40 };
 const DX_COL_W_MAX = 320;
 function dxColWidthKey(col) {
   return `open890rc.dxColW.${col}`;
@@ -8462,7 +8548,7 @@ function dxRender() {
       }
       row.appendChild(span);
     }
-    row.addEventListener("click", () => window.hamrcTuneToFreq(sp.freqHz));
+    row.addEventListener("click", () => window.hamrcTuneToFreqAndMode(sp.freqHz, sp.mode));
     row.title = `${sp.dxCall} ${dxFormatFreq(sp.freqHz)} kHz - klicken zum Abstimmen`;
     dxLogEl.appendChild(row);
   }
