@@ -3531,6 +3531,49 @@ func main() {
 		return nil
 	}
 
+	// Tied to the radio session existing, not to the power button
+	// specifically (Nutzer-Wunsch 2026-12-07, clarified: "sobald eine radio
+	// session läuft und cluster ist durch den client auf AUTO connect
+	// gesetzt, dann verbinden. Wenn der TS890 aus ist macht das Empfangen
+	// von cluster meldungen keinen Sinn") -- covers "TS890 ausschalten"/
+	// "einschalten" but also a manual Trennen/Verbinden in den
+	// Einstellungen or an unexpected drop, since none of those have
+	// anything to do with the DX cluster's own, otherwise-unrelated TCP
+	// connection either.
+	//
+	// A poll (same pattern as the PA-pause/auto-off watchers further up in
+	// this file: "simple, and the setting can change at any moment
+	// anyway") rather than hooking directly into connectRadio/onClose:
+	// those fire asynchronously, and a reconnect closes the OLD connection
+	// only after the NEW one already took over (see
+	// radioManager.clearIfCurrent's own comment for the identical race on
+	// rm.conn) -- hooking in there would risk a spurious DX-cluster
+	// disconnect/reconnect blip on every ordinary radio reconnect. Checked
+	// every 2s; disconnects any live dxConn (manual or auto) the moment the
+	// radio session isn't up, and only RE-connects automatically if "auto
+	// connect" is on.
+	go func() {
+		for range time.Tick(2 * time.Second) {
+			connected := st.Connected()
+			dxMu.Lock()
+			has := dxConn != nil
+			dxMu.Unlock()
+			if !connected && has {
+				dxMu.Lock()
+				conn := dxConn
+				dxConn = nil
+				dxMu.Unlock()
+				conn.Close()
+				srv.SetDXClusterState(false, dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Auto, "")
+				log.Println("dxcluster: disconnected (no radio session)")
+			} else if connected && !has && dxCfg.Auto && dxCfg.Host != "" {
+				if err := connectDXCluster(dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Password); err != nil {
+					log.Printf("dxcluster: auto-connecting failed: %v", err)
+				}
+			}
+		}
+	}()
+
 	startPort := *speAmpPort
 	if startPort == "" && ampCfg.Backend == "spe" && speCfg.Auto && speCfg.Port != "" {
 		if _, err := os.Stat(speCfg.Port); err == nil {
@@ -4460,6 +4503,14 @@ func main() {
 		func() ([]byte, bool) { return cfgStore.Read("chat") },
 		func(data []byte) error { return cfgStore.Write("chat", data) },
 	)
+	// DX spot backlog survives restarts too (Nutzer-Wunsch 2026-12-08), same
+	// pattern as chat above: loaded now (SetDXSpotStore itself drops
+	// anything already past dxBacklogMaxAge), written 30 s after a change
+	// and at shutdown (web.DXSpotFlush).
+	srv.SetDXSpotStore(
+		func() ([]byte, bool) { return cfgStore.Read("dxspots") },
+		func(data []byte) error { return cfgStore.Write("dxspots", data) },
+	)
 	// FT8 own-station locator (Nutzer-Wunsch 2026-11-30): survives restarts,
 	// same config.Store pattern as everything else kept in
 	// open890rc-config.json.
@@ -4502,15 +4553,18 @@ func main() {
 			return os.WriteFile(ft8CtyFile, data, 0o644)
 		},
 	)
-	// DX cluster auto-connect, deferred until here (see the long comment at
-	// connectDXCluster's own declaration for why): srv.SetDXClusterState
-	// must exist before connectDXCluster can call it.
+	// Initial DX cluster display state, deferred until here (see the long
+	// comment at connectDXCluster's own declaration for why):
+	// srv.SetDXClusterState must exist before this can call it. Does NOT
+	// connect here even if "auto connect" is on -- that is now the poll
+	// loop's job (declared near dxCfg/connectDXCluster further up), tied to
+	// the radio session actually being up rather than firing unconditionally
+	// at server start regardless of whether the TS-890 itself is on
+	// (Nutzer-Wunsch 2026-12-07). The poll runs every 2s and picks this up
+	// on its own once st.Connected() is true, whether that happened already
+	// (the KNS auto-connect above, if configured, has already run by the
+	// time execution reaches this point) or happens later.
 	srv.SetDXClusterState(false, dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Auto, "")
-	if dxCfg.Auto && dxCfg.Host != "" {
-		if err := connectDXCluster(dxCfg.Host, dxCfg.Port, dxCfg.Callsign, dxCfg.Password); err != nil {
-			log.Printf("dxcluster: auto-connecting to %s:%d failed: %v", dxCfg.Host, dxCfg.Port, err)
-		}
-	}
 
 	// Graceful shutdown on Ctrl-C/SIGTERM. Without this, killing the process
 	// (there was no signal handling at all before) leaves the OS to just
@@ -4530,6 +4584,7 @@ func main() {
 		<-sigCh
 		log.Println("shutting down...")
 		srv.ChatFlush()
+		srv.DXSpotFlush()
 		if conn := rm.current(); conn != nil {
 			restoreRadioSettings(conn)
 			if err := conn.Send("##VP0"); err != nil {

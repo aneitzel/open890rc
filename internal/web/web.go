@@ -266,6 +266,9 @@ type Server struct {
 	dxMu        sync.Mutex // dxspot.go: guards dxLog/dxSeq
 	dxLog       []dxSpotEntry
 	dxSeq       uint64
+	dxStore     *dxSpotStore // nil = backlog only in memory, gone on restart
+	dxDirty     bool         // changed since the last write
+	dxTimer     *time.Timer  // pending write
 	dxConnMu    sync.Mutex // guards the connection-state mirror below
 	dxConnected bool
 	dxHost      string

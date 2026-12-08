@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"log"
 	"time"
 
 	"open890rc/internal/dxcluster"
@@ -12,14 +13,24 @@ import (
 // a DX cluster (dxcluster.net), server-wide like the radio/PA connections,
 // broadcast to every browser over the normal /ws (same mechanism as chat and
 // the FT8 decoder's slots -- no dedicated hub needed, this is low-frequency
-// structured JSON, not a binary/high-rate stream). Kept in memory only (the
-// last dxKeep entries or dxBacklogMaxAge, whichever is less -- unlike chat,
-// losing the backlog on a restart is fine, spot data is inherently
-// transient), sent to every new client on connect.
+// structured JSON, not a binary/high-rate stream). Kept to the last dxKeep
+// entries or dxBacklogMaxAge, whichever is less. Survives a server restart
+// (Nutzer-Wunsch 2026-12-08: "beim beenden und laden des servers sollen
+// DXspots gecached werden ... natürlich nur wenn innerhalb der definierten
+// Lifetime"), same config.Store/save-delay pattern as chat.go's history --
+// unlike chat's history though, a spot's age is still measured from when it
+// was ORIGINALLY received (sp.ReceivedAt, frozen into T), not from the
+// restart, so SetDXSpotStore drops anything already past dxBacklogMaxAge by
+// the time it loads instead of reviving stale spots.
 const (
 	dxKeep          = 300
 	dxBacklogMaxAge = time.Hour
 )
+
+// How long after a change the backlog is written out, same reasoning as
+// chat.go's chatSaveDelay (fewer SD-card writes on the Pi; a clean shutdown
+// writes at once via DXSpotFlush). A variable for tests.
+var dxSaveDelay = 30 * time.Second
 
 type dxSpotEntry struct {
 	Seq            uint64 `json:"seq"`
@@ -123,6 +134,7 @@ func (s *Server) PushDXSpot(sp dxcluster.Spot) {
 	if len(s.dxLog) > dxKeep {
 		s.dxLog = s.dxLog[len(s.dxLog)-dxKeep:]
 	}
+	s.dxDirtyLocked()
 	s.dxMu.Unlock()
 	payload, err := json.Marshal(struct {
 		Type string `json:"type"`
@@ -142,6 +154,99 @@ func (s *Server) dxSpotHistoryPayload() []byte {
 	s.dxMu.Unlock()
 	b, _ := json.Marshal(map[string]any{"type": "dxSpotHistory", "list": list})
 	return b
+}
+
+// dxSpotStore is where the backlog is kept between runs (the "dxspots"
+// section of the shared config file, wired up in main), same idea as
+// chat.go's chatStore.
+type dxSpotStore struct {
+	load func() ([]byte, bool)
+	save func([]byte) error
+}
+
+// dxSpotSaved is the persisted form: the log plus the sequence counter, so
+// numbering goes on after a restart (same idea as chatSaved).
+type dxSpotSaved struct {
+	Seq uint64        `json:"seq"`
+	Log []dxSpotEntry `json:"log"`
+}
+
+// SetDXSpotStore connects the backlog to its storage and loads what an
+// earlier run left (nil funcs = memory only, same as before this existed).
+// Anything already past dxBacklogMaxAge BY NOW (not by the time it was
+// saved) is dropped right here -- a spot's age is measured from when it was
+// first received (T), so a server that was down for longer than the max age
+// should come back up with an empty backlog, not a stale one.
+func (s *Server) SetDXSpotStore(load func() ([]byte, bool), save func([]byte) error) {
+	s.dxMu.Lock()
+	defer s.dxMu.Unlock()
+	s.dxStore = &dxSpotStore{load: load, save: save}
+	data, ok := load()
+	if !ok {
+		return
+	}
+	var saved dxSpotSaved
+	if err := json.Unmarshal(data, &saved); err != nil {
+		log.Printf("dxcluster: ignoring unreadable saved spot backlog: %v", err)
+		return
+	}
+	cutoff := time.Now().Add(-dxBacklogMaxAge).UnixMilli()
+	kept := saved.Log[:0]
+	for _, e := range saved.Log {
+		if e.T >= cutoff {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) > dxKeep {
+		kept = kept[len(kept)-dxKeep:]
+	}
+	s.dxLog = kept
+	s.dxSeq = saved.Seq
+	for _, e := range saved.Log { // never hand out a number a kept-or-not line already had
+		if e.Seq > s.dxSeq {
+			s.dxSeq = e.Seq
+		}
+	}
+}
+
+// dxDirtyLocked notes an unsaved change and, if no write is pending,
+// schedules one dxSaveDelay from now. Caller holds dxMu.
+func (s *Server) dxDirtyLocked() {
+	if s.dxStore == nil {
+		return
+	}
+	s.dxDirty = true
+	if s.dxTimer == nil {
+		s.dxTimer = time.AfterFunc(dxSaveDelay, func() { s.DXSpotFlush() })
+	}
+}
+
+// DXSpotFlush writes the backlog out if something changed since the last
+// write. Called by the timer and at shutdown.
+func (s *Server) DXSpotFlush() {
+	s.dxMu.Lock()
+	if s.dxTimer != nil {
+		s.dxTimer.Stop()
+		s.dxTimer = nil
+	}
+	if s.dxStore == nil || !s.dxDirty {
+		s.dxMu.Unlock()
+		return
+	}
+	data, err := json.Marshal(dxSpotSaved{Seq: s.dxSeq, Log: s.dxLog})
+	save := s.dxStore.save
+	s.dxDirty = false
+	s.dxMu.Unlock()
+	if err != nil {
+		log.Printf("dxcluster: saving spot backlog: %v", err)
+		return
+	}
+	if err := save(data); err != nil {
+		log.Printf("dxcluster: saving spot backlog: %v", err)
+		s.dxMu.Lock()
+		s.dxDirty = true // try again with the next change or at shutdown
+		s.dxMu.Unlock()
+	}
 }
 
 // SetDXClusterState records the shared connection's current state (not

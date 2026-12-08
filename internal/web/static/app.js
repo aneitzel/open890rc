@@ -6565,6 +6565,14 @@ function applyState(state) {
   powerButton.classList.toggle("power-on", !radioOff);
   if (window.hamrcSetWaterfallRadioOff) window.hamrcSetWaterfallRadioOff(radioOff);
   if (window.hamrcSetAudioRadioOff) window.hamrcSetAudioRadioOff(radioOff);
+  // DX spot window: only ever shown while the radio is actually on, see
+  // dxApplyEnabled's own comment. Guarded so the (cheap but not free) DOM
+  // writes in dxApplyEnabled don't run on every single broadcast (applyState
+  // fires several times a second just from the S-meter).
+  if (dxRadioOn === radioOff) {
+    dxRadioOn = !radioOff;
+    dxApplyEnabled();
+  }
   // The radio actually going off/disconnected (TS890 ausschalten, Trennen)
   // is what clears the waterfall and shows "Spektrum aus" — finishShutdownFade
   // is a no-op unless a shutdown fade is actually in progress, see its own
@@ -8063,15 +8071,31 @@ try {
 // this browser, same idea the old "DX spot" waterfall checkbox had, just as its own button
 // now (Nutzer-Wunsch 2026-12-06, mirrors FT8's own button). Long press opens settings, wired
 // further below near openDxSettings/onLongPress(dxButton, ...).
+//
+// dxEnabled is the operator's own persisted on/off preference; dxRadioOn
+// mirrors applyState's own "radioOff" (updated from there, see the hook near
+// its computation) -- the window itself is only ever actually shown while
+// BOTH are true (Nutzer-Wunsch 2026-12-08: "wenn radio aus soll das DXspot
+// fenster nicht offen sein. Erst öffnen wenn radio ON und die funktion
+// überhaupt aktiv"). Deliberately derived rather than a server round-trip
+// (an earlier version had the server send a "dxSpotClose" broadcast whenever
+// it closed the DX cluster TCP connection, tied to the same st.Connected()):
+// state.connected is already in every broadcast applyState sees, so this is
+// simpler, has no poll delay, and -- unlike that version, which flipped
+// dxEnabled itself off -- leaves the operator's own preference alone, so the
+// window reopens on its own once the radio comes back on instead of needing
+// another manual click.
 let dxEnabled = false;
+let dxRadioOn = false;
 function dxApplyEnabled() {
-  dxEl.hidden = !dxEnabled;
-  dxButton.classList.toggle("active", dxEnabled);
-  if (dxEnabled && !dxOpen) {
+  const visible = dxEnabled && dxRadioOn;
+  dxEl.hidden = !visible;
+  dxButton.classList.toggle("active", visible);
+  if (visible && !dxOpen) {
     dxOpen = true;
     dxApplyOpen();
   }
-  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnabled && dxOverlayCheckbox.checked);
+  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(visible && dxOverlayCheckbox.checked);
 }
 try {
   dxEnabled = localStorage.getItem(DX_ENABLE_KEY) === "1";
