@@ -3296,6 +3296,14 @@ const rxEqCycle = makeCycleButton(
   ],
   (value) => send({ type: "setRxEq", enabled: value })
 );
+const maxPowerCycle = makeCycleButton(
+  "maxpower-button",
+  [
+    { value: false, label: "MAX-Po", title: "Transmission Output Limiter (MAX-Po) ein/aus" },
+    { value: true, label: "MAX-Po", title: "Transmission Output Limiter (MAX-Po) ein/aus" },
+  ],
+  (value) => send({ type: "setMaxPowerLimiter", enabled: value })
+);
 const eqOverlay = document.getElementById("eq-overlay");
 const eqEffectsEl = document.getElementById("eq-effects");
 let eqOverlayKind = null; // "tx" | "rx" while open
@@ -3964,6 +3972,27 @@ function applyEqState(state) {
   refreshEqOverlay();
 }
 
+const maxPowerGroup = document.getElementById("maxpower-group");
+const maxPowerButton = document.getElementById("maxpower-button");
+// Admins only (Nutzer-Wunsch 2026-12-09, same gate as #setup-button — set from
+// applyAdminUi, which runs once at login, before the first state broadcast).
+let maxPowerAdminAllowed = false;
+// Always stays in its spot right of AT/TUNE (Nutzer-Report 2026-12-09: hiding
+// it there whenever a PA was connected made it visually "jump" — the row
+// reflows once a flex item disappears) -- only greyed out (not hidden) while
+// a configured PA is actually POWERED ON (state.ampOn -- not just connected:
+// enforceMaxPower in cmd/open890rc/main.go only locks it on while ampOn,
+// mirroring the exact same condition server-side, see SetMaxPowerLimiter's
+// own guard there). Nutzer-Wunsch 2026-12-09: with a PA, MAX-Po is switched
+// on automatically and not switchable off again while the PA stays on — the
+// TS-890's own per-band/per-mode ceilings ("LP1") become the real,
+// hardware-level safety limit then.
+function applyMaxPowerButton(state) {
+  maxPowerGroup.hidden = !maxPowerAdminAllowed;
+  maxPowerButton.disabled = !!state.ampOn;
+  maxPowerCycle.setCurrent(!!state.maxPowerLimiterOn);
+}
+
 // TX Monitor ("MO0" on/off, "ML" level 0-20, 2026-10-14 user request, desktop
 // only — see .desktop-only-group/txmon-button's own CSS/HTML comments): an
 // on/off button (same toggle pattern as TX EQ/RX EQ/PROC above) with a long
@@ -4611,28 +4640,49 @@ const paLevelButton = document.getElementById("pa-level-button");
 const paAntButton = document.getElementById("pa-ant-button");
 const PA_LEVEL_LABELS = { L: "500W", M: "1000W", H: "1500W" };
 let paOn = false;
-// Synced from state.ampMaxPowerW on every broadcast (see applyAmpState) —
-// used to be a hardcoded constant that had to be kept in sync by hand with
-// main.go's own fixed value; now server-configurable (Nutzer-Wunsch,
-// 2026-10-14: "Eingabefeld Max PWR bei aktiver PA"), so the client just
-// mirrors whatever the server currently has. 15 here is only the placeholder
-// until the first state broadcast arrives (matches the server's own default).
-let PA_MAX_POWER_W = 15;
 
 function setAmpStatus(text, isError) {
   ampStatusEl.textContent = text;
   ampStatusEl.classList.toggle("error", !!isError);
 }
 
+// Real <select> dropdowns for the serial-backed PA backends (SPE/KPA-500),
+// not a text+datalist hybrid (Nutzer-Wunsch 2026-12-09: "wie in open705",
+// which lists/selects devices the same way for its own CAT/CW serial ports —
+// see open705's catPortSel/keyPortSel "fill" helper in its app.js). The
+// currently saved/active port is kept selectable even if it isn't in the
+// list right now (device unplugged, wrong machine, ...) by appending it as
+// an extra "(nicht gefunden)" option instead of silently losing the choice.
+let availableSerialPorts = [];
+function fillPortSelect(sel, current) {
+  if (document.activeElement === sel) return; // don't yank an open dropdown out from under the user
+  const blank = document.createElement("option");
+  blank.value = "";
+  blank.textContent = "— kein Port —";
+  const options = [blank, ...availableSerialPorts.map((p) => Object.assign(document.createElement("option"), { value: p, textContent: p }))];
+  if (current && !availableSerialPorts.includes(current)) {
+    options.push(Object.assign(document.createElement("option"), { value: current, textContent: current + " (nicht gefunden)" }));
+  }
+  sel.replaceChildren(...options);
+  sel.value = current || "";
+}
+// state defaults to lastState for call sites outside applyState's own flow
+// (settings dialog open, the port list arriving) — applyAmpState itself must
+// pass its own "state" argument explicitly instead, since it runs BEFORE
+// applyState assigns lastState = state (see applyState further below).
+function syncPortSelects(state) {
+  state = state || lastState;
+  fillPortSelect(ampPortInput, (state && ((state.ampBackend === "spe" && state.ampPort) || state.ampSavedPort)) || "");
+  const presentKpa500 = state && state.ampPort && state.ampBackend === "kpa500";
+  fillPortSelect(kpa500PortInput, (presentKpa500 && state.ampPort) || (state && state.kpa500SavedPort) || "");
+}
 async function loadSerialPorts() {
   try {
-    const ports = await (await fetch("serial-ports")).json();
-    document.getElementById("amp-port-list").replaceChildren(
-      ...ports.map((p) => Object.assign(document.createElement("option"), { value: p }))
-    );
+    availableSerialPorts = await (await fetch("serial-ports")).json();
   } catch (e) {
-    // Port suggestions are a convenience only; the field still accepts typing.
+    // Port list is best-effort; a previously fetched/empty list just stays as is.
   }
+  syncPortSelects();
 }
 
 // One button: "PA verbinden" while no port is open, "PA trennen" while one is.
@@ -4679,12 +4729,6 @@ ampTxTimeoutInput.addEventListener("change", () => {
   ampTxTimeoutInput.value = v;
   send({ type: "setAmpTxTimeout", value: v });
 });
-const ampMaxPowerInput = document.getElementById("amp-max-power");
-ampMaxPowerInput.addEventListener("change", () => {
-  const v = Math.max(5, Math.min(100, Math.round(Number(ampMaxPowerInput.value) || 15)));
-  ampMaxPowerInput.value = v;
-  send({ type: "setAmpMaxPower", value: v });
-});
 const ampAutoInput = document.getElementById("amp-auto");
 ampAutoInput.addEventListener("change", () => {
   ampAckTarget = "spe";
@@ -4696,6 +4740,7 @@ ampAutoInput.addEventListener("change", () => {
 const ampBackendSelect = document.getElementById("amp-backend-select");
 const ampSpeFields = document.getElementById("amp-spe-fields");
 const ampRf2kFields = document.getElementById("amp-rf2k-fields");
+const ampKpa500Fields = document.getElementById("amp-kpa500-fields");
 const rf2kHostInput = document.getElementById("rf2k-host");
 const rf2kPortInput = document.getElementById("rf2k-port");
 const rf2kAutoInput = document.getElementById("rf2k-auto");
@@ -4707,10 +4752,18 @@ function setRf2kStatus(text, isError) {
   rf2kStatusEl.classList.toggle("error", !!isError);
 }
 
+const ampTxTimeoutRow = document.getElementById("amp-tx-timeout-row");
+// "none" ("---", Nutzer-Wunsch: no controllable PA at all) has no fields of
+// its own — all three backend-specific blocks hide, see
+// cmd/open890rc/main.go's setAmpBackend, which disconnects/stays
+// disconnected on every backend for it — and the TX TimeOutTimer setting,
+// which only means anything with a PA, hides too.
 function updateAmpBackendFields() {
-  const isRf2k = ampBackendSelect.value === "rf2k";
-  ampSpeFields.hidden = isRf2k;
-  ampRf2kFields.hidden = !isRf2k;
+  const backend = ampBackendSelect.value;
+  ampSpeFields.hidden = backend !== "spe";
+  ampRf2kFields.hidden = backend !== "rf2k";
+  ampKpa500Fields.hidden = backend !== "kpa500";
+  ampTxTimeoutRow.hidden = backend === "none";
 }
 ampBackendSelect.addEventListener("change", () => {
   updateAmpBackendFields();
@@ -4746,6 +4799,41 @@ rf2kAutoInput.addEventListener("change", () => {
   ampAckTarget = "rf2k";
   const port = Math.max(1, Math.min(65535, Math.round(Number(rf2kPortInput.value) || 8080)));
   send({ type: "setRf2kAuto", host: rf2kHostInput.value.trim(), port, enabled: rf2kAutoInput.checked });
+});
+
+// --- Elecraft KPA-500 PA (third backend, also serial like the SPE Expert
+// above but a different ASCII command set — see internal/kpa500) ---------
+const kpa500PortInput = document.getElementById("kpa500-port");
+const kpa500AutoInput = document.getElementById("kpa500-auto");
+const kpa500StatusEl = document.getElementById("kpa500-status");
+const kpa500ConnectButton = document.getElementById("kpa500-connect");
+
+function setKpa500Status(text, isError) {
+  kpa500StatusEl.textContent = text;
+  kpa500StatusEl.classList.toggle("error", !!isError);
+}
+
+let kpa500Disconnecting = false;
+kpa500ConnectButton.addEventListener("click", () => {
+  ampAckTarget = "kpa500";
+  if (lastState && lastState.ampPort && lastState.ampBackend === "kpa500") {
+    kpa500Disconnecting = true;
+    setKpa500Status("trenne …", false);
+    send({ type: "connectKpa500", serialPort: "" });
+    return;
+  }
+  const port = kpa500PortInput.value.trim();
+  if (!port) {
+    setKpa500Status("Serial port angeben.", true);
+    return;
+  }
+  kpa500Disconnecting = false;
+  setKpa500Status("verbinde …", false);
+  send({ type: "connectKpa500", serialPort: port });
+});
+kpa500AutoInput.addEventListener("change", () => {
+  ampAckTarget = "kpa500";
+  send({ type: "setKpa500Auto", serialPort: kpa500PortInput.value.trim(), enabled: kpa500AutoInput.checked });
 });
 
 // The PA row only exists while a serial port is open. The amp itself can be
@@ -4826,6 +4914,21 @@ function showTXSWRError(text, ms = 8000) {
     if (lastState) applyState(lastState);
   }, ms);
 }
+// PA TX TOT (Transmit TimeOutTimer, Nutzer-Wunsch): same pattern as the SWR
+// protection trip above — the server broadcasts {type:"txTotAbort"} once per
+// trip when it force-switches the radio to RX because TX ran past the
+// configured PA TX TOT limit (see cmd/open890rc/main.go's PA TX TOT loop).
+let txTotError = "";
+let txTotErrorTimer = null;
+function showTXTotError(text, ms = 8000) {
+  clearTimeout(txTotErrorTimer);
+  txTotError = text;
+  if (lastState) applyState(lastState);
+  txTotErrorTimer = setTimeout(() => {
+    txTotError = "";
+    if (lastState) applyState(lastState);
+  }, ms);
+}
 const PA_OFF_WATCH_MS = 8000; // PA still on this long after PA OFF = no effect
 // "PA wird ausgeschaltet..." — set immediately when PA OFF is clicked, and
 // again (restarting the timer) when the PA is seen going off. Disappears
@@ -4873,11 +4976,15 @@ function applyAmpState(state) {
   // phone: without the PA row the page is shorter, the waterfall takes that room (style.css)
   document.querySelector("main").classList.toggle("pa-row-hidden", !present);
   const presentRf2k = present && state.ampBackend === "rf2k";
-  ampConnectButton.textContent = present && !presentRf2k ? "trennen" : "verbinden";
+  const presentKpa500 = present && state.ampBackend === "kpa500";
+  ampConnectButton.textContent = present && !presentRf2k && !presentKpa500 ? "trennen" : "verbinden";
   rf2kConnectButton.textContent = presentRf2k ? "trennen" : "verbinden";
+  kpa500ConnectButton.textContent = presentKpa500 ? "trennen" : "verbinden";
   ampAutoInput.checked = !!state.ampAuto;
+  kpa500AutoInput.checked = !!state.kpa500Auto;
+  syncPortSelects(state);
   if (document.activeElement !== ampBackendSelect) {
-    ampBackendSelect.value = state.ampBackend === "rf2k" ? "rf2k" : "spe";
+    ampBackendSelect.value = ["rf2k", "kpa500", "none"].includes(state.ampBackend) ? state.ampBackend : "spe";
     updateAmpBackendFields();
   }
   if (document.activeElement !== rf2kHostInput) rf2kHostInput.value = state.rf2kHost || "";
@@ -4885,8 +4992,6 @@ function applyAmpState(state) {
   rf2kAutoInput.checked = !!state.rf2kAuto;
   if (document.activeElement !== ampTxTimeoutInput) ampTxTimeoutInput.value = state.ampTxTimeout || 0;
   if (document.activeElement !== autoOffInput) autoOffInput.value = state.autoOffMinutes || 0;
-  PA_MAX_POWER_W = state.ampMaxPowerW || 15;
-  if (document.activeElement !== ampMaxPowerInput) ampMaxPowerInput.value = PA_MAX_POWER_W;
   paOn = !!state.ampOn;
   document.body.dataset.paOn = paOn ? "1" : "0"; // read by the PWR slider's label
   document.getElementById("at-button").disabled = paOn; // PA has its own tuner
@@ -4897,7 +5002,10 @@ function applyAmpState(state) {
   // genuinely in progress must stay stoppable even then (it was presumably
   // started before TX was revoked, or AT switched off, mid-session).
   tuneButton.disabled = (paOn && !state.tuning) || (!txAllowed && !state.tuning) || (!state.tunerOn && !state.tuning);
-  pwrSlider.setMax(paOn ? PA_MAX_POWER_W : 100); // server-configurable cap while the PA is on, see setAmpMaxPower
+  // No PA-specific PWR cap here anymore (Nutzer-Wunsch 2026-12-09): the
+  // TS-890's own Transmission Output Limiter (MAX-Po, "LP2") now does real
+  // hardware-level limiting instead, see enforceMaxPower in main.go.
+  pwrSlider.setMax(100);
   paPowerButton.textContent = "PA";
   paPowerButton.classList.toggle("active", paOn);
   paOperButton.classList.toggle("active", paOn && state.ampOperate);
@@ -4914,6 +5022,34 @@ function applyAmpState(state) {
   paAntButton.disabled = !paOn;
   paTuneButton.disabled = !paOn || (!!state.ampOperate && !state.ampTuning); // PA tunes in STANDBY only (while running, a click cancels)
   paTuneButton.classList.toggle("tuning", !!state.ampTuning); // blinks while tuning; click again cancels
+  // Only buttons that actually do something for the active backend are
+  // shown (Nutzer-Wunsch 2026-12-09: "wenn er das nicht hat braucht es auch
+  // keine buttons hier" — about the KPA-500's missing antenna switching,
+  // generalized to every PA-row button/backend combination) — a button for
+  // a call that isn't wired for that backend would just silently answer "PA
+  // not connected" if clicked, which is confusing, not merely redundant.
+  // TUNE and LEVEL (L/M/H) stay SPE Expert-only: the RF2K-S API documents a
+  // tuner too, but only a status read, no call to actually start a tune
+  // cycle (see cmd/open890rc/main.go's own comment on this), and has no
+  // L/M/H concept at all; the KPA-500 has neither (no ATU, fixed output). ANT
+  // (TX antenna cycling) DOES work on RF2K-S — its API documents switching
+  // internal antennas (see ampCycleAntenna/rf2kCycleAntenna in main.go) — so
+  // it's shown for both SPE and RF2K-S, only hidden for the KPA-500 (single
+  // TX path, no antenna switching of its own). PA (power on/off) has no
+  // documented call for RF2K-S either (ampPowerOn/ampPowerOff in main.go
+  // only dispatch to KPA-500/SPE) — hidden there, the RF2K-S "on" state
+  // comes from the settings connect/disconnect instead (pollRF2K always
+  // reports ampOn=true once reachable). Hidden outright rather than merely
+  // disabled, same reasoning as hiding the whole PA row when no backend is
+  // connected at all.
+  const speOnly = present && state.ampBackend === "spe";
+  const antSupported = present && state.ampBackend !== "kpa500";
+  const powerSupported = present && state.ampBackend !== "rf2k";
+  for (const btn of [paTuneButton, paLevelButton]) {
+    btn.closest(".btn-group").hidden = !speOnly;
+  }
+  paAntButton.closest(".btn-group").hidden = !antSupported;
+  paPowerButton.closest(".btn-group").hidden = !powerSupported;
 }
 
 // --- TX meter scales ---------------------------------------------------
@@ -4929,8 +5065,13 @@ const PA_SCALE_W = { L: 1000, M: 1000, H: 1500 }; // LOW and MID share the 1000 
 function ampInOperate(state) {
   return state.ampOn && state.ampOperate;
 }
+// The KPA-500 has no L/M/H level concept (fixed output, see internal/kpa500) —
+// scale fixed at its rated 500W instead of falling through to the SPE table's
+// default (PA_SCALE_W.H = 1500W, which would badly overstate it).
+const KPA500_SCALE_W = 500;
 function powerScaleMax(state) {
   if (!ampInOperate(state) || state.ampTuning) return 100;
+  if (state.ampBackend === "kpa500") return KPA500_SCALE_W;
   return PA_SCALE_W[state.ampLevel] || PA_SCALE_W.H;
 }
 
@@ -5191,11 +5332,12 @@ function openConnectOverlay(tab) {
   connectMacInput.value = (lastState && lastState.knsMac) || "";
   updateConnectToggle(connected);
   // ampPort holds whichever backend is actually open (a serial device path
-  // for SPE, "host:port" for RF2K-S) -- only usable to prefill this SPE-only
-  // field while SPE is the active backend, else fall back to the saved port.
-  ampPortInput.value = (lastState && ((lastState.ampBackend !== "rf2k" && lastState.ampPort) || lastState.ampSavedPort)) || "";
+  // for SPE/KPA-500, "host:port" for RF2K-S) -- syncPortSelects itself picks
+  // the right one per field (see its own comment).
+  syncPortSelects();
   setAmpStatus("", false);
   setRf2kStatus("", false);
+  setKpa500Status("", false);
   setDxStatus("", false);
   loadSerialPorts();
   setConnectStatus("", false);
@@ -6233,6 +6375,7 @@ function statusMessageFor(state) {
   // PA alarms) — it just stopped an active transmission, the single most
   // urgent thing that can happen here.
   if (txSwrError) return txSwrError;
+  if (txTotError) return txTotError;
   // Radio pop-up messages (ME0/ME1: temperature, DSP, hardware errors ...).
   if (state.radioMessage) return `⚠ TS890: ${state.radioMessage} ⚠`;
   // PA problems first (alarm before warning), flanked by warning symbols.
@@ -6459,6 +6602,8 @@ const AMP_STATE_OFF = {
   ampPort: "",
   ampSavedPort: "",
   ampAuto: false,
+  kpa500SavedPort: "",
+  kpa500Auto: false,
   ampTxTimeout: 0,
   ampOn: false,
   ampOperate: false,
@@ -6823,6 +6968,7 @@ function applyState(state) {
   antCycle.setCurrent(state.ant);
   rxAntCycle.setCurrent(state.rxAnt);
   applyEqState(state);
+  applyMaxPowerButton(state);
   applyTxMonState(state);
   applyRitState(state);
   applyXitState(state);
@@ -6958,6 +7104,7 @@ function connect() {
     }
     if (data.type === "ampError") {
       if (ampAckTarget === "rf2k") setRf2kStatus(data.message, true);
+      else if (ampAckTarget === "kpa500") setKpa500Status(data.message, true);
       else setAmpStatus(data.message, true);
       return;
     }
@@ -6965,8 +7112,13 @@ function connect() {
       showTXSWRError("ERROR : SWR > 1:3 !!!");
       return;
     }
+    if (data.type === "txTotAbort") {
+      showTXTotError("ERROR : PA TX TOT !!!");
+      return;
+    }
     if (data.type === "ampOk") {
       if (ampAckTarget === "rf2k") setRf2kStatus(rf2kDisconnecting ? "getrennt" : "verbunden", false);
+      else if (ampAckTarget === "kpa500") setKpa500Status(kpa500Disconnecting ? "getrennt" : "verbunden", false);
       else setAmpStatus(ampDisconnecting ? "getrennt" : "verbunden", false);
       return;
     }
@@ -8978,6 +9130,7 @@ function applyAdminUi(isAdmin, hasPa, hasTx) {
   paAllowed = !!hasPa;
   txAllowed = !!hasTx;
   for (const b of txButtons) b.disabled = !txAllowed;
+  maxPowerAdminAllowed = !!isAdmin;
   if (lastState) applyState(lastState);
   setupButton.hidden = !isAdmin;
   chatApplyAdmin(isAdmin);

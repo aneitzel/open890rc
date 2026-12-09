@@ -2786,6 +2786,23 @@ main [inert] {
   .ctrl-row-1 .btn-group:has(#tune-button) {
     order: 7;
   }
+  /* MAX-Po (2026-12-09): right after TUNE on the same (second) line — without
+     an explicit order it defaulted to its DOM position (right after AT in
+     the source, before the ::after break above got inserted at order 5),
+     landing it on the FIRST line instead (screenshot from the user: showed
+     up before ANT 1). A first fix used order:8, tied with #pa-row below
+     (also order 8) — ties break by DOM order, and since #pa-row has
+     flex-basis:100% (always a full, standalone line), MAX-Po landed AFTER
+     it in that tie and was shoved onto a THIRD line all by itself the
+     moment a PA was connected and #pa-row appeared (user screenshot/report,
+     2026-12-09). Fix: order 7, same as TUNE and strictly before #pa-row's 8
+     — MAX-Po (61.6px) fits the leftover space on the AT/TUNE line (that line
+     is only ~149px of ~405px wide at this breakpoint) regardless of whether
+     #pa-row is present, and #pa-row still always gets its own full-width
+     line after it. */
+  .ctrl-row-1 .btn-group:has(#maxpower-button) {
+    order: 7;
+  }
   /* NR/NB/BC stay where the merged row used to sit (PRE moved out to
      ctrl-row-1 above, desktop-only — see app.js). */
   .ctrl-row-2 {
@@ -2820,6 +2837,15 @@ main [inert] {
   }
   .desktop-only-group {
     display: flex;
+  }
+  /* A desktop-only group that is ALSO hidden via JS (MAX-Po, admin-only,
+     2026-12-09: maxPowerGroup.hidden) needs this explicit override -- the
+     [hidden] attribute is only a low-specificity UA-stylesheet rule, so the
+     plain .desktop-only-group{display:flex} above would otherwise win and
+     show it anyway (same CSS trap documented elsewhere in this file for
+     other [hidden] elements with a competing author display rule). */
+  .desktop-only-group[hidden] {
+    display: none;
   }
   /* PROC level with the NR / NB1 / NB2 / BC row (Nutzer-Wunsch 2026-10-30): the row shares that grid cell and
      lets the clicks through, only the PROC button itself takes them. */

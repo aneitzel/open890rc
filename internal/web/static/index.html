@@ -301,6 +301,16 @@
       <div class="ctrl-row ctrl-row-buttons ctrl-row-1">
         <div class="btn-group"><button type="button" id="at-button" data-i18n-title title="TS890 Internal Antenna Tuner Ein/Aus (Taste &quot;A&quot;)">AT</button></div>
         <div class="btn-group"><button type="button" id="tune-button" data-i18n-title title="TUNE starten (Taste &quot;T&quot;)">TUNE</button></div>
+        <!-- Transmission Output Limiter master ON/OFF ("LP2", the radio's own PF-key
+             function "MAX-Po", Nutzer-Wunsch 2026-12-09) -- simple toggle, no
+             settings overlay (the per-mode/per-band ceilings themselves, "LP1",
+             aren't editable here, see internal/cat/maxpower.go). Only shown for
+             admins (same gate as the settings/user buttons, applyAdminUi in
+             app.js) AND when no PA backend is selected (state.ampBackend ===
+             "none") -- with a real PA connected, enforceAmpPower already caps
+             the radio's own PWR, making this redundant/confusing there (see
+             applyMaxPowerButton in app.js). -->
+        <div class="btn-group desktop-only-group" id="maxpower-group"><button type="button" id="maxpower-button" title="Transmission Output Limiter (MAX-Po) ein/aus">MAX-Po</button></div>
         <div class="btn-group"><button type="button" id="agc-button">AGC OFF</button></div>
         <div class="btn-group"><button type="button" id="ant-button" data-i18n-title title="Antenne umschalten (Taste &quot;N&quot;)">ANT 1</button></div>
         <!-- Desktop only (Nutzer-Wunsch, 2026-12-04): the TS-890's dedicated
@@ -736,17 +746,19 @@
       <pre class="debug-log" id="debug-log"></pre>
     </div>
     <div class="overlay-tabpanel" data-tab="pa" hidden>
+    <p class="rf2k-experimental-notice">Wichtig: Wird eine PA konfiguriert, aktiviert Open890rc beim Einschalten der PA automatisch den MAX-Po Limiter am TS890. Prüfe deine MAX-Po Einstellungen am TS890 bevor du sendest! Keine Haftung bei Schäden.</p>
     <label class="field-pair amp-backend-pair">PA Modell
       <select id="amp-backend-select">
+        <option value="none">---</option>
         <option value="spe">SPE Expert (1.3K/1.5K/2K-FA)</option>
         <option value="rf2k">RF-KIT RF2K-S</option>
+        <option value="kpa500">Elecraft KPA-500</option>
       </select>
     </label>
     <div id="amp-spe-fields">
     <div class="field-pair check-pair amp-port-pair">
       <label>SPE Expert COM port
-        <input type="text" id="amp-port" list="amp-port-list" autocomplete="off" placeholder="/dev/cu.usbserial-1430">
-        <datalist id="amp-port-list"></datalist>
+        <select id="amp-port"></select>
       </label>
       <label class="overlay-checkbox" title="PA automatisch verbinden">
         <input type="checkbox" id="amp-auto">
@@ -777,15 +789,26 @@
       <span class="overlay-status" id="rf2k-status"></span>
     </div>
     </div>
-    <label class="amp-timeout-row" title="PA TimeOutTimer (Sicherheitsfeature falls TX mal hängt in Sek, 0 = AUS)">
-      PA TX (TimeOutTimer):
+    <div id="amp-kpa500-fields" hidden>
+    <p class="rf2k-experimental-notice">Elecraft KPA-500 Unterstützung ist experimental. Bei Problemen bitte Feedback mit Details.</p>
+    <div class="field-pair check-pair amp-port-pair">
+      <label>KPA-500 COM port
+        <select id="kpa500-port"></select>
+      </label>
+      <label class="overlay-checkbox" title="PA automatisch verbinden">
+        <input type="checkbox" id="kpa500-auto">
+        auto connect
+      </label>
+    </div>
+    <div class="amp-actions">
+      <button type="button" id="kpa500-connect">verbinden</button>
+      <span class="overlay-status" id="kpa500-status"></span>
+    </div>
+    </div>
+    <label class="amp-timeout-row" id="amp-tx-timeout-row" title="PA TimeOutTimer (Sicherheitsfeature falls TX mal hängt in Sek, 0 = AUS)">
+      PA TX TOT (Transmit TimeOutTimer):
       <input type="number" id="amp-tx-timeout" min="0" max="999" placeholder="0">
       <span>sek</span>
-    </label>
-    <label class="amp-timeout-row" title="Maximale Transceiverleistung (PWR), solange die PA aktiv ist">
-      Max PWR bei aktiver PA:
-      <input type="number" id="amp-max-power" min="5" max="100" placeholder="15">
-      <span>watt</span>
     </label>
     </div>
     <div class="overlay-tabpanel" data-tab="users" hidden>
@@ -820,7 +843,7 @@
 
 <div id="audio-overlay" class="overlay" hidden>
   <div class="overlay-panel">
-    <div class="overlay-brand"><span>Open890RC v1.1.0 by <a href="https://www.qrz.com/db/HB9INA" target="_blank" rel="noopener noreferrer">HB9INA</a></span></div>
+    <div class="overlay-brand"><span>Open890RC v1.1.1 by <a href="https://www.qrz.com/db/HB9INA" target="_blank" rel="noopener noreferrer">HB9INA</a></span></div>
     <h2 data-i18n>Client Einstellungen</h2>
     <div class="overlay-tabs" role="tablist">
       <button type="button" class="overlay-tab active" data-tab="rx">RX</button>

@@ -60,6 +60,7 @@ type State struct {
 	rxEqBands          []int
 	txMonitor          bool
 	txMonitorLevel     int
+	maxPowerLimiterOn  bool // "LP2" Transmission Output Limiter master ON/OFF
 	proc               bool
 	procType           bool // true = Hard, false = Soft (cat.ParseProcType, "PR1")
 	procTypeKnown      bool
@@ -106,7 +107,6 @@ type State struct {
 	// owns persistence/applying it to the TXSender; this is just the
 	// configured value, for display and persistence.
 	txAttenTenths int
-	ampMaxPowerW  int    // transceiver PWR cap while the PA is on (0 before the first SetAmpMaxPower call)
 	ampPort       string // serial port currently open, "" if none
 	ampOn         bool
 	ampOperate    bool
@@ -139,6 +139,12 @@ type State struct {
 	rf2kHost   string
 	rf2kPort   int
 	rf2kAuto   bool
+	// Elecraft KPA-500 (internal/kpa500), the third backend: serial like SPE
+	// above, so it gets its own saved-port/auto fields the same shape as
+	// ampSavedPort/ampAuto, just not shared with them (each backend keeps its
+	// own remembered port independently of which one is currently active).
+	kpa500SavedPort string
+	kpa500Auto      bool
 
 	// Voice message memory ("TX Messages" in the UI, desktop only — see
 	// cat/voicemsg.go). voiceMsgChannel/Op/Elapsed is PB1's own "what's
@@ -361,13 +367,6 @@ func (s *State) SetTXAttenTenths(tenths int) {
 	s.txAttenTenths = tenths
 }
 
-// SetAmpMaxPower records the configured transceiver PWR cap while the PA is on.
-func (s *State) SetAmpMaxPower(watts int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ampMaxPowerW = watts
-}
-
 // SetAmpStatus records the PA's latest reported status.
 func (s *State) SetAmpStatus(on, operate, tx bool, level, warning, alarm, model string, powerW float64, swr float64, antenna string) {
 	s.mu.Lock()
@@ -391,6 +390,14 @@ func (s *State) SetRF2KConfig(host string, port int, auto bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.rf2kHost, s.rf2kPort, s.rf2kAuto = host, port, auto
+}
+
+// SetKPA500Config records the remembered Elecraft KPA-500 serial port and
+// auto-connect flag.
+func (s *State) SetKPA500Config(savedPort string, auto bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.kpa500SavedPort, s.kpa500Auto = savedPort, auto
 }
 
 // Snapshot is the JSON shape sent to browser clients.
@@ -438,6 +445,7 @@ type Snapshot struct {
 	RXEqBands            []int                 `json:"rxEqBands"`
 	TXMonitor            bool                  `json:"txMonitor"`
 	TXMonitorLevel       int                   `json:"txMonitorLevel"`
+	MaxPowerLimiterOn    bool                  `json:"maxPowerLimiterOn"`
 	Proc                 bool                  `json:"proc"`
 	ProcTypeHard         bool                  `json:"procTypeHard"`
 	ProcTypeKnown        bool                  `json:"procTypeKnown"`
@@ -501,8 +509,9 @@ type Snapshot struct {
 	SWRProtectLimit      float64               `json:"swrProtectLimit"`
 	TxAttenTenths        int                   `json:"txAttenTenths"`
 	AmpTxTimeout         int                   `json:"ampTxTimeout"`
-	AmpMaxPowerW         int                   `json:"ampMaxPowerW"`
 	AmpBackend           string                `json:"ampBackend"`
+	KPA500SavedPort      string                `json:"kpa500SavedPort"`
+	KPA500Auto           bool                  `json:"kpa500Auto"`
 	RF2KHost             string                `json:"rf2kHost"`
 	RF2KPort             int                   `json:"rf2kPort"`
 	RF2KAuto             bool                  `json:"rf2kAuto"`
@@ -875,6 +884,13 @@ func (s *State) Update(msg string) bool {
 		return true
 	}
 
+	if val, err := cat.ParseMaxPowerLimiter(msg); err == nil {
+		if s.maxPowerLimiterOn == val {
+			return false
+		}
+		s.maxPowerLimiterOn = val
+		return true
+	}
 	if val, err := cat.ParseTXEQ(msg); err == nil {
 		if s.txEq == val {
 			return false
@@ -1332,6 +1348,7 @@ func (s *State) Snapshot() Snapshot {
 		RXEqBands:            s.rxEqBands,
 		TXMonitor:            s.txMonitor,
 		TXMonitorLevel:       s.txMonitorLevel,
+		MaxPowerLimiterOn:    s.maxPowerLimiterOn,
 		Proc:                 s.proc,
 		ProcTypeHard:         s.procType,
 		ProcTypeKnown:        s.procTypeKnown,
@@ -1383,7 +1400,8 @@ func (s *State) Snapshot() Snapshot {
 		SWRProtectLimit:      s.swrProtectLimit,
 		TxAttenTenths:        s.txAttenTenths,
 		AmpTxTimeout:         s.ampTxTimeout,
-		AmpMaxPowerW:         s.ampMaxPowerW,
+		KPA500SavedPort:      s.kpa500SavedPort,
+		KPA500Auto:           s.kpa500Auto,
 		AmpBackend:           s.ampBackend,
 		RF2KHost:             s.rf2kHost,
 		RF2KPort:             s.rf2kPort,

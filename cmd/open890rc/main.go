@@ -28,6 +28,7 @@ import (
 	"open890rc/internal/dxcluster"
 	"open890rc/internal/hub"
 	"open890rc/internal/radio"
+	"open890rc/internal/kpa500"
 	"open890rc/internal/rf2k"
 	"open890rc/internal/spe"
 	"open890rc/internal/state"
@@ -204,7 +205,7 @@ func isAutoOffNoise(msg string) bool {
 // happens at startup (via flags) or later from the browser's setup dialog.
 var initialQueries = []string{
 	"AI2", "FR", "FA", "FB", "OM0", "RM21", "GC", "NR", "NB1", "NB2", "RG",
-	"SQ", "BY", "BC", "RL1", "RL2", "NL1", "NL2", "NBT", "NBD", "NBW", "NT", "NW", "BP", "EQR0", "EQR1", "PR0", "PR1", "AN", "PC", "MG", "PL", "AC", "FL0", "RA", "PA",
+	"SQ", "BY", "BC", "RL1", "RL2", "NL1", "NL2", "NBT", "NBD", "NBW", "NT", "NW", "BP", "EQR0", "EQR1", "PR0", "PR1", "AN", "PC", "MG", "PL", "AC", "FL0", "RA", "PA", "LP2",
 	"FL10", "FL11", "FL12", "EX00611", "EX00612", "EX00606", "EX00607", "EX00608", "EX00609", "SH0", "SL0", "##KN4", "##KN30", "##KN31", "PT", "AP0", "AP1", "AP2", "AP3", "BS4", "DD01",
 	"RT", "RF", "XT", "MO0", "ML",
 }
@@ -264,6 +265,8 @@ Command line options:
 
 -speport      - serial port of an SPE Expert PA, e.g. /dev/cu.usbserial-1430 (or set OPEN890RC_SPEPORT)
 -spebaud      - baud rate of the SPE Expert serial port, default 115200 (or set OPEN890RC_SPEBAUD)
+-kpa500port   - serial port of an Elecraft KPA-500 PA, e.g. /dev/cu.usbserial-1430 (or set OPEN890RC_KPA500PORT)
+-kpa500baud   - baud rate of the Elecraft KPA-500 serial port, default 38400 (or set OPEN890RC_KPA500BAUD)
 
 -web          - address for the Open890RC web interface, default all interfaces „:8080“, for example -web :8080, or 192.168.1.174:8080
 -no-tls       - serve plain HTTP instead of HTTPS (RX audio needs a secure context, so only useful when every client is literally "localhost")
@@ -411,6 +414,8 @@ func main() {
 	admin := flag.Bool("knsadm", envBoolOr("OPEN890RC_ADMIN", false), "KNS user is admin (or set OPEN890RC_ADMIN)")
 	speAmpPort := flag.String("speport", os.Getenv("OPEN890RC_SPEPORT"), "serial port of an SPE Expert PA, e.g. /dev/cu.usbserial-1430 (or set OPEN890RC_SPEPORT) — optional, can also be set from the web UI's setup dialog")
 	speAmpBaud := flag.Int("spebaud", envIntOr("OPEN890RC_SPEBAUD", spe.DefaultBaud), "baud rate for the SPE Expert serial port (or set OPEN890RC_SPEBAUD)")
+	kpa500Port := flag.String("kpa500port", os.Getenv("OPEN890RC_KPA500PORT"), "serial port of an Elecraft KPA-500 PA, e.g. /dev/cu.usbserial-1430 (or set OPEN890RC_KPA500PORT) — optional, can also be set from the web UI's setup dialog")
+	kpa500Baud := flag.Int("kpa500baud", envIntOr("OPEN890RC_KPA500BAUD", kpa500.DefaultBaud), "baud rate for the Elecraft KPA-500 serial port (or set OPEN890RC_KPA500BAUD)")
 	configFile := flag.String("config", "open890rc-config.json", "file remembering the settings made in the web UI (KNS connection incl. password, PA, PROC, equalizers)")
 	addUser := flag.String("adduser", "", "create a web login on the console (asks for name, admin and password), then exit")
 	usersFile := flag.String("usersfile", "open890rc-users.json", "file with the web login users (password hashes); browsers outside the local network must log in, local ones manage the users in the UI")
@@ -432,7 +437,9 @@ func main() {
 		os.Getenv("OPEN890RC_PASS") == "" &&
 		os.Getenv("OPEN890RC_ADMIN") == "" &&
 		os.Getenv("OPEN890RC_SPEPORT") == "" &&
-		os.Getenv("OPEN890RC_SPEBAUD") == ""
+		os.Getenv("OPEN890RC_SPEBAUD") == "" &&
+		os.Getenv("OPEN890RC_KPA500PORT") == "" &&
+		os.Getenv("OPEN890RC_KPA500BAUD") == ""
 	// "-adduser" as the last argument has no value: the flag package would only print "flag needs an argument" plus the
 	// whole usage list, so give a short hint instead
 	if n := len(os.Args); n > 1 && (os.Args[n-1] == "-adduser" || os.Args[n-1] == "--adduser") {
@@ -640,47 +647,28 @@ func main() {
 	waterfallHub := hub.New()
 	audioScopeHub := hub.New()
 
-	// With the PA on, the TS-890 may only drive so much — the UI slider is
-	// capped at ampMaxPowerW, and whenever the PA switches on while the radio
-	// is set higher, the radio is turned down to that same cap. Used to be a
-	// fixed 17W (plus a separate, also-fixed 15W "just switched on" target)
-	// baked into the code; now one configurable value (Nutzer-Wunsch,
-	// 2026-10-14: "Eingabefeld Max PWR bei aktiver PA", 5-100W, default 15W),
-	// persisted in -config (section "spe") (see speCfg further down, which Store()s the
-	// loaded/saved value here) and used identically for both roles — the
-	// "drop to a lower safe default on PA-on, separate from the hard
-	// ceiling" distinction the old two-constant version had wasn't something
-	// asked for, and would have been a surprising mismatch against a field
-	// literally named "Max PWR bei aktiver PA" (set it to 25W, expect PA-on
-	// to allow up to 25W, not silently cap at a hidden lower default first).
-	// ampPowerPending stays set until that check could actually run — the
-	// PA can report "on" before the radio's PC value is known (power 0).
-	const (
-		ampMaxPowerDefaultW = 15
-		ampMaxPowerMinW     = 5
-		ampMaxPowerMaxW     = 100
-	)
-	var ampMaxPowerW atomic.Int64
-	ampMaxPowerW.Store(ampMaxPowerDefaultW)
-	var ampPowerPending atomic.Bool
+	// With the PA on, the TS-890's internal AT must stay off (the PA has its
+	// own tuner) — enforced here. Reducing the radio's own drive (PC) to stay
+	// under a configured ceiling used to be this function's job too, but
+	// that's redundant now that the TS-890's own "Transmission Output
+	// Limiter" (MAX-Po, "LP2") does real hardware-level limiting per
+	// band/mode (Nutzer-Wunsch, 2026-12-09: "eigentlich macht die eigene PWR
+	// Reduzierung keinen Sinn wenn der TS890 eine Max-Po Funktion hat") — see
+	// enforceMaxPower below, which switches MAX-Po itself on/off with the PA.
 	// Radio settings from before the PA went on, restored when it goes off.
 	var ampSavedMu sync.Mutex
 	var ampSavedValid bool
 	var ampSavedAT bool
-	var ampSavedPower int
 	var lastATCorrection atomic.Int64
-	var lastPowerCorrection atomic.Int64 // unix ms, rate-limits corrections
-	enforceAmpPower := func() {
-		power, ampOn := st.PowerAndAmp()
+	enforceAmpTuner := func() {
+		_, ampOn := st.PowerAndAmp()
 		if !ampOn {
-			ampPowerPending.Store(false)
 			return
 		}
 		conn := rm.current()
 		if conn == nil {
 			return
 		}
-		// The PA has its own tuner: the TS-890's internal AT must stay off.
 		if t := st.Tuner(); t.TXEnabled {
 			now := time.Now().UnixMilli()
 			if now-lastATCorrection.Load() >= 500 {
@@ -692,33 +680,41 @@ func main() {
 				}
 			}
 		}
-		if power == 0 {
-			return // not known yet; retried on the next radio message
-		}
-		maxPower := int(ampMaxPowerW.Load())
-		target := maxPower
-		justSwitchedOn := ampPowerPending.Load()
-		if justSwitchedOn {
-			ampPowerPending.Store(false)
-		}
-		if power <= maxPower {
+	}
+
+	// TS-890's own Transmission Output Limiter ("MAX-Po", "LP2") mirrors the
+	// PA's on/off state exactly, same pattern as enforceLinearAmp below --
+	// Nutzer-Wunsch 2026-12-09: with a configured PA connected, the radio's
+	// OWN per-band/per-mode power ceilings (its "LP1" settings, not exposed
+	// here -- configured on the radio itself) are the real, hardware-level
+	// safety limit, so MAX-Po goes on the moment the PA does and is not left
+	// switchable off again while the PA is still on (see SetMaxPowerLimiter's
+	// own guard further below) -- no independent baseline to restore on
+	// PA-off: "off" is the desired value whenever there's no PA, exactly like
+	// LA1.
+	var lastMaxPowerOn atomic.Int32
+	enforceMaxPower := func() {
+		if st.Snapshot().AmpPort == "" {
 			return
 		}
-		// Radio messages (S-meter etc.) arrive many times per second; give the
-		// radio time to echo the corrected PC value before correcting again.
-		now := time.Now().UnixMilli()
-		if last := lastPowerCorrection.Load(); now-last < 500 {
-			if !justSwitchedOn {
-				return
-			}
-		}
-		lastPowerCorrection.Store(now)
-		cmd, _ := cat.EncodePower(target)
-		if err := conn.Send(cmd); err != nil {
-			log.Printf("main: reducing power for PA failed: %v", err)
+		_, ampOn := st.PowerAndAmp()
+		conn := rm.current()
+		if conn == nil {
 			return
 		}
-		log.Printf("main: PA on, radio power %dW is above %dW, set to %dW", power, maxPower, target)
+		want := int32(1)
+		if ampOn {
+			want = 2
+		}
+		if lastMaxPowerOn.Load() == want {
+			return
+		}
+		if err := conn.Send(cat.EncodeMaxPowerLimiter(ampOn)); err != nil {
+			log.Printf("main: setting TS-890 Transmission Output Limiter (MAX-Po) failed: %v", err)
+			return
+		}
+		lastMaxPowerOn.Store(want)
+		log.Printf("main: PA %s, TS-890 Transmission Output Limiter (MAX-Po) set to %s", map[bool]string{true: "on", false: "off"}[ampOn], map[bool]string{true: "ON", false: "OFF"}[ampOn])
 	}
 
 	// TS-890's own "Linear Amplifier" menu item (LA1, Nutzer-Wunsch
@@ -919,7 +915,8 @@ func main() {
 			if changed && !isAutoOffNoise(msg) {
 				lastActivity.Store(time.Now().UnixMilli())
 			}
-			enforceAmpPower()
+			enforceAmpTuner()
+			enforceMaxPower()
 			enforceLinearAmp()
 			enforceSWRProtection()
 
@@ -2295,14 +2292,16 @@ func main() {
 			}
 		}
 		// A fresh connection doesn't know what the LAST connection left LA1
-		// at (reset, power cycle, a different radio entirely) — force a
-		// resend regardless of whether the PA's on/off state itself changed
-		// since the last time enforceLinearAmp ran. Not gated on
-		// remoteActive: this mirrors the PA's actual state, independent of
-		// whether a browser happens to be watching (same reasoning as
-		// enforceAmpPower, which isn't gated either).
+		// or MAX-Po at (reset, power cycle, a different radio entirely) —
+		// force a resend regardless of whether the PA's on/off state itself
+		// changed since the last time enforceLinearAmp/enforceMaxPower ran.
+		// Not gated on remoteActive: this mirrors the PA's actual state,
+		// independent of whether a browser happens to be watching (same
+		// reasoning as enforceAmpTuner, which isn't gated either).
 		lastLinearAmpOn.Store(0)
 		enforceLinearAmp()
+		lastMaxPowerOn.Store(0)
+		enforceMaxPower()
 		// The VoIP/RX audio stream runs only while a browser client is
 		// connected (Nutzer-Wunsch, 2026-10-16): with nobody here it would
 		// only be thrown away, and a long-running stream is what tended to
@@ -2897,17 +2896,6 @@ func main() {
 			}
 		}
 	}()
-	ampOffForRadioOff = func() bool {
-		if _, ampOn := st.PowerAndAmp(); !ampOn {
-			return false
-		}
-		a, err := currentAmp()
-		if err != nil {
-			return false
-		}
-		log.Println("spe: radio power off requested, switching PA OFF first")
-		return a.PowerOff() == nil
-	}
 	connectAmp := func(port string) error {
 		ampMu.Lock()
 		defer ampMu.Unlock()
@@ -2922,37 +2910,28 @@ func main() {
 			return nil
 		}
 		a, err := spe.Open(port, *speAmpBaud, func(s spe.Status) {
-			power, wasOn := st.PowerAndAmp()
+			_, wasOn := st.PowerAndAmp()
 			if s.On && !wasOn {
-				ampPowerPending.Store(true)
 				ampSavedMu.Lock()
 				ampSavedValid = true
 				ampSavedAT = st.Tuner().TXEnabled
-				ampSavedPower = power
 				ampSavedMu.Unlock()
 			} else if !s.On && wasOn {
 				ampSavedMu.Lock()
-				valid, at, pw := ampSavedValid, ampSavedAT, ampSavedPower
+				valid, at := ampSavedValid, ampSavedAT
 				ampSavedValid = false
 				ampSavedMu.Unlock()
-				if conn := rm.current(); conn != nil && valid {
-					if at {
-						if err := conn.Send(cat.EncodeTuner(true, false)); err != nil {
-							log.Printf("main: restoring AT after PA off failed: %v", err)
-						}
+				if conn := rm.current(); conn != nil && valid && at {
+					if err := conn.Send(cat.EncodeTuner(true, false)); err != nil {
+						log.Printf("main: restoring AT after PA off failed: %v", err)
+					} else {
+						log.Println("main: PA off, restored AT")
 					}
-					if pw > 0 {
-						if cmd, err := cat.EncodePower(pw); err == nil {
-							if err := conn.Send(cmd); err != nil {
-								log.Printf("main: restoring power after PA off failed: %v", err)
-							}
-						}
-					}
-					log.Printf("main: PA off, restored AT=%v power=%dW", at, pw)
 				}
 			}
 			st.SetAmpStatus(s.On, s.Operate, s.TX, s.Level, s.Warning, s.Alarm, s.Model, s.PowerW, s.SWR, s.Antenna)
-			enforceAmpPower()
+			enforceAmpTuner()
+			enforceMaxPower()
 			enforceLinearAmp()
 			enforceSWRProtection()
 			broadcastState()
@@ -2977,6 +2956,117 @@ func main() {
 		}
 	}
 
+	// Elecraft KPA-500 PA: a third backend alongside the SPE Expert above,
+	// also over a serial port (internal/kpa500) but a different, ASCII
+	// command set, taken from github.com/n1kdo/KPA500-remote (its own
+	// reverse-engineered/implemented remote-control protocol for this amp —
+	// see that package's own doc comment) and NOT verified against real
+	// hardware. Mirrors connectAmp's own AT-restore logic (ampSavedMu/...
+	// declared further up in main) since that's a generic "AT got forced off
+	// for this PA's reach, put it back when the PA goes off again" behavior,
+	// not SPE-specific.
+	var kpa500Mu sync.Mutex
+	var kpa500Amp *kpa500.Amp
+	currentKPA500 := func() (*kpa500.Amp, error) {
+		kpa500Mu.Lock()
+		defer kpa500Mu.Unlock()
+		if kpa500Amp == nil {
+			return nil, fmt.Errorf("PA not connected (no serial port set)")
+		}
+		return kpa500Amp, nil
+	}
+	go func() {
+		for range time.Tick(time.Second) {
+			kpa500Mu.Lock()
+			a := kpa500Amp
+			kpa500Mu.Unlock()
+			if a != nil {
+				a.SetPaused(!st.Connected())
+			}
+		}
+	}()
+	connectKPA500 := func(port string) error {
+		kpa500Mu.Lock()
+		defer kpa500Mu.Unlock()
+		if kpa500Amp != nil {
+			kpa500Amp.Close()
+			kpa500Amp = nil
+		}
+		st.SetAmpPort("")
+		if port == "" {
+			broadcastState()
+			log.Println("kpa500: disconnected")
+			return nil
+		}
+		a, err := kpa500.Open(port, *kpa500Baud, func(s kpa500.Status) {
+			_, wasOn := st.PowerAndAmp()
+			if s.On && !wasOn {
+				ampSavedMu.Lock()
+				ampSavedValid = true
+				ampSavedAT = st.Tuner().TXEnabled
+				ampSavedMu.Unlock()
+			} else if !s.On && wasOn {
+				ampSavedMu.Lock()
+				valid, at := ampSavedValid, ampSavedAT
+				ampSavedValid = false
+				ampSavedMu.Unlock()
+				if conn := rm.current(); conn != nil && valid && at {
+					if err := conn.Send(cat.EncodeTuner(true, false)); err != nil {
+						log.Printf("main: restoring AT after PA off failed: %v", err)
+					} else {
+						log.Println("main: PA off, restored AT")
+					}
+				}
+			}
+			// No level/antenna concept in this protocol (fixed 500W, single
+			// TX path) -- passed through as "" so the UI shows neither.
+			st.SetAmpStatus(s.On, s.Operate, s.PowerW > 0, "", "", s.Fault, "KPA-500", s.PowerW, s.SWR, "")
+			enforceAmpTuner()
+			enforceMaxPower()
+			enforceLinearAmp()
+			enforceSWRProtection()
+			broadcastState()
+		})
+		if err != nil {
+			broadcastState()
+			return err
+		}
+		kpa500Amp = a
+		st.SetAmpPort(port)
+		broadcastState()
+		log.Printf("kpa500: opened %s at %d baud", port, *kpa500Baud)
+		return nil
+	}
+	kpa500Do := func(f func(*kpa500.Amp) error) func() error {
+		return func() error {
+			a, err := currentKPA500()
+			if err != nil {
+				return err
+			}
+			return f(a)
+		}
+	}
+
+	// Covers both serial backends (SPE and KPA-500 -- RF2K-S has no
+	// documented power-off call, see its own package comment, so it's left
+	// out here just like it already is for AmpPowerOn/Off/CycleLevel/etc.
+	// below).
+	ampOffForRadioOff = func() bool {
+		if _, ampOn := st.PowerAndAmp(); !ampOn {
+			return false
+		}
+		if a, err := currentKPA500(); err == nil {
+			log.Println("kpa500: radio power off requested, switching PA OFF first")
+			return a.PowerOff() == nil
+		}
+		a, err := currentAmp()
+		if err != nil {
+			return false
+		}
+		log.Println("spe: radio power off requested, switching PA OFF first")
+		return a.PowerOff() == nil
+	}
+
 	// RF-KIT RF2K-S PA: an alternative PA backend to the SPE Expert above,
 	// talked to over its REST/LAN API (internal/rf2k) instead of a serial
 	// port. Only one backend is ever actually connected at a time -- which
@@ -2984,13 +3074,21 @@ func main() {
 	// manager only opens a connection when that choice is "rf2k". Protocol
 	// comes from the RFKIT API doc's own embedded OpenAPI schema (see
 	// internal/rf2k's package comment), not guessed, but NONE of this has
-	// been verified against real hardware -- the amplifier's own TX
-	// detection, warnings/alarms, antenna cycling and power-level cycling
-	// have no documented equivalent in that API and are therefore not
-	// wired up here; AmpPowerOn/AmpPowerOff/AmpCycleLevel/AmpCycleAntenna/
-	// AmpTune (below) stay SPE-only and simply report "PA not connected"
-	// while this backend is active, since currentAmp() keeps returning that
-	// error (the serial `amp` variable above stays nil).
+	// been verified against real hardware. The API DOES document a tuner
+	// (GET /tuner, modes incl. AUTO_TUNING) and antenna switching (GET
+	// /antennas, PUT /antennas/active) -- so the RF2K-S, unlike the KPA-500,
+	// has both -- but there's no documented call to actually START a tune
+	// cycle, only to read its status, and the amplifier's own TX detection,
+	// warnings/alarms and power-level cycling (it has no L/M/H concept) have
+	// no documented equivalent either. AmpTune/AmpCycleLevel therefore stay
+	// SPE-only below and simply report "PA not connected" while this backend
+	// is active, since currentAmp() keeps returning that error (the serial
+	// `amp` variable above stays nil); AmpCycleAntenna DOES dispatch to
+	// RF2K-S (see ampCycleAntenna/rf2kCycleAntenna below), and
+	// AmpPowerOn/AmpPowerOff/AmpToggleOper dispatch to KPA-500 (see
+	// ampPowerOn/ampPowerOff/ampToggleOper below). The KPA-500 itself has
+	// none of tuner/antenna/level at all (fixed output, single TX path, no
+	// ATU of its own, per n1kdo/KPA500-remote).
 	var rf2kMu sync.Mutex
 	var rf2kClient *rf2k.Client
 	var rf2kStop chan struct{}
@@ -3021,8 +3119,13 @@ func main() {
 					continue
 				}
 				info, _ := c.GetInfo()
-				st.SetAmpStatus(true, mode == rf2k.ModeOperate, false, "", "", "", info.Device, float64(pw.Forward.Value), pw.SWR.Value, "")
-				enforceAmpPower()
+				antenna := ""
+				if ant, err := c.GetActiveAntenna(); err == nil {
+					antenna = strconv.Itoa(ant.Number)
+				}
+				st.SetAmpStatus(true, mode == rf2k.ModeOperate, false, "", "", "", info.Device, float64(pw.Forward.Value), pw.SWR.Value, antenna)
+				enforceAmpTuner()
+				enforceMaxPower()
 				enforceLinearAmp()
 				enforceSWRProtection()
 				broadcastState()
@@ -3071,7 +3174,64 @@ func main() {
 			}
 			return c.SetOperateMode(next)
 		}
+		if _, err := currentKPA500(); err == nil {
+			return kpa500Do((*kpa500.Amp).ToggleOperate)()
+		}
 		return ampDo((*spe.Amp).ToggleOperate)()
+	}
+	ampPowerOn := func() error {
+		if _, err := currentKPA500(); err == nil {
+			return kpa500Do((*kpa500.Amp).PowerOn)()
+		}
+		return ampDo((*spe.Amp).PowerOn)()
+	}
+	ampPowerOff := func() error {
+		if _, err := currentKPA500(); err == nil {
+			return kpa500Do((*kpa500.Amp).PowerOff)()
+		}
+		return ampDo((*spe.Amp).PowerOff)()
+	}
+
+	// RF2K-S antenna cycling: the RFKIT API documents /antennas (GetAntennas,
+	// each with Type INTERNAL/EXTERNAL and a State) and PUT /antennas/active
+	// (SetActiveAntenna) -- but, unlike the SPE Expert's single ANT command,
+	// there's no "cycle to next" call, so this walks the INTERNAL list
+	// (SetActiveAntenna only accepts INTERNAL per the schema -- EXTERNAL ones
+	// are read-only) itself, same spirit as the SPE version: pick whatever
+	// comes after the currently active one, wrapping around. NOT verified
+	// against real hardware.
+	rf2kCycleAntenna := func(c *rf2k.Client) error {
+		antennas, err := c.GetAntennas()
+		if err != nil {
+			return err
+		}
+		var internal []int
+		for _, a := range antennas {
+			if a.Type == "INTERNAL" {
+				internal = append(internal, a.Number)
+			}
+		}
+		if len(internal) == 0 {
+			return fmt.Errorf("rf2k: no internal antenna configured")
+		}
+		active, err := c.GetActiveAntenna()
+		if err != nil {
+			return err
+		}
+		next := internal[0]
+		for i, n := range internal {
+			if n == active.Number {
+				next = internal[(i+1)%len(internal)]
+				break
+			}
+		}
+		return c.SetActiveAntenna(next)
+	}
+	ampCycleAntenna := func() error {
+		if c, err := currentRF2K(); err == nil {
+			return rf2kCycleAntenna(c)
+		}
+		return ampDo((*spe.Amp).CycleAntenna)()
 	}
 
 	// PA TUNE: the amp's ATU needs an RF carrier. Press TUNE on the amp, switch
@@ -3207,7 +3367,6 @@ func main() {
 		Port      string `json:"port"`
 		Auto      bool   `json:"auto"`
 		TxTimeout int    `json:"txTimeout"`
-		MaxPowerW int    `json:"maxPowerW"` // 0 (unset, e.g. an older file) means ampMaxPowerDefaultW
 	}
 	var speTxTimeout atomic.Int64 // seconds, 0 = off
 	if data, ok := cfgStore.Read("spe"); ok {
@@ -3222,12 +3381,6 @@ func main() {
 	}
 	st.SetAmpConfig(speCfg.Port, speCfg.Auto, speCfg.TxTimeout)
 	speTxTimeout.Store(int64(speCfg.TxTimeout))
-	if speCfg.MaxPowerW >= ampMaxPowerMinW && speCfg.MaxPowerW <= ampMaxPowerMaxW {
-		ampMaxPowerW.Store(int64(speCfg.MaxPowerW))
-	} else {
-		speCfg.MaxPowerW = ampMaxPowerDefaultW
-	}
-	st.SetAmpMaxPower(int(ampMaxPowerW.Load()))
 	setAmpTxTimeout := func(seconds int) error {
 		if seconds < 0 {
 			seconds = 0
@@ -3237,22 +3390,6 @@ func main() {
 		}
 		speCfg.TxTimeout = seconds
 		speTxTimeout.Store(int64(seconds))
-		saveSpeCfg()
-		broadcastState()
-		return nil
-	}
-	// "Max PWR bei aktiver PA" (Nutzer-Wunsch, 2026-10-14, 5-100W, default
-	// 15W) — see ampMaxPowerW's own comment above for what it governs.
-	setAmpMaxPower := func(watts int) error {
-		if watts < ampMaxPowerMinW {
-			watts = ampMaxPowerMinW
-		}
-		if watts > ampMaxPowerMaxW {
-			watts = ampMaxPowerMaxW
-		}
-		speCfg.MaxPowerW = watts
-		ampMaxPowerW.Store(int64(watts))
-		st.SetAmpMaxPower(watts)
 		saveSpeCfg()
 		broadcastState()
 		return nil
@@ -3278,17 +3415,30 @@ func main() {
 				continue
 			}
 			if now.Sub(rxSentAt) >= time.Second {
+				firstHit := rxSentAt.IsZero()
 				rxSentAt = now
-				log.Printf("spe: PA TX timeout (%s) reached, switching radio to RX", limit)
+				log.Printf("main: PA TX TOT (%s) reached, switching radio to RX", limit)
 				if conn := rm.current(); conn != nil {
 					conn.Send("RX")
+				}
+				// Only once per trip (same reasoning as swrTripped in
+				// enforceSWRProtection above) — rxSentAt itself is re-sent
+				// every second as long as TX somehow keeps going, but the
+				// client-visible error should appear once, not get its
+				// countdown restarted every second.
+				if firstHit {
+					if payload, err := json.Marshal(map[string]string{"type": "txTotAbort"}); err == nil {
+						h.Broadcast(payload)
+					}
 				}
 			}
 			// Still transmitting 2s after the first RX request: cut the PA.
 			if now.Sub(txSince) >= limit+2*time.Second && now.Sub(offSentAt) >= 3*time.Second {
 				offSentAt = now
-				log.Println("spe: still transmitting after RX request, switching PA OFF")
-				if a, err := currentAmp(); err == nil {
+				log.Println("main: still transmitting after RX request, switching PA OFF")
+				if a, err := currentKPA500(); err == nil {
+					a.PowerOff()
+				} else if a, err := currentAmp(); err == nil {
 					a.PowerOff()
 				}
 			}
@@ -3324,8 +3474,14 @@ func main() {
 	if data, ok := cfgStore.Read("amp"); ok {
 		json.Unmarshal(data, &ampCfg)
 	}
-	if ampCfg.Backend != "rf2k" {
-		ampCfg.Backend = "spe"
+	if ampCfg.Backend != "rf2k" && ampCfg.Backend != "kpa500" && ampCfg.Backend != "none" && ampCfg.Backend != "spe" {
+		// A fresh/empty config (no "amp" section at all, never saved before)
+		// defaults to "none" -- Nutzer-Wunsch, 2026-12-09: someone without
+		// any controllable PA shouldn't be defaulted into "spe". Anyone who
+		// already has an explicit "spe"/"rf2k"/"kpa500"/"none" saved keeps
+		// it untouched by this (that's the point of the condition above only
+		// matching the "never set" case, not "set to something unknown").
+		ampCfg.Backend = "none"
 	}
 	saveAmpCfg := func() {
 		data, _ := json.Marshal(ampCfg)
@@ -3386,31 +3542,100 @@ func main() {
 		}
 	}
 
+	// Elecraft KPA-500 settings remembered across restarts (-config file,
+	// section "kpa500"): serial port and the "auto connect" flag, same
+	// pattern as the SPE "spe" section above (it's also a serial backend).
+	var kpa500Cfg struct {
+		Port string `json:"port"`
+		Auto bool   `json:"auto"`
+	}
+	if data, ok := cfgStore.Read("kpa500"); ok {
+		json.Unmarshal(data, &kpa500Cfg)
+	}
+	saveKPA500Cfg := func() {
+		st.SetKPA500Config(kpa500Cfg.Port, kpa500Cfg.Auto)
+		data, _ := json.Marshal(kpa500Cfg)
+		if err := cfgStore.Write("kpa500", data); err != nil {
+			log.Printf("kpa500: saving settings to %s failed: %v", *configFile, err)
+		}
+	}
+	st.SetKPA500Config(kpa500Cfg.Port, kpa500Cfg.Auto)
+	userConnectKPA500 := func(port string) error {
+		err := connectKPA500(port)
+		if err == nil && port != "" && port != kpa500Cfg.Port {
+			kpa500Cfg.Port = port
+			saveKPA500Cfg()
+		}
+		return err
+	}
+	setKPA500Auto := func(port string, enabled bool) error {
+		if port != "" {
+			kpa500Cfg.Port = port
+		}
+		kpa500Cfg.Auto = enabled
+		saveKPA500Cfg()
+		broadcastState()
+		if _, err := currentKPA500(); err != nil && enabled && kpa500Cfg.Port != "" {
+			return connectKPA500(kpa500Cfg.Port)
+		}
+		return nil
+	}
+	if ampCfg.Backend == "kpa500" && kpa500Cfg.Auto && kpa500Cfg.Port != "" {
+		if _, err := os.Stat(kpa500Cfg.Port); err == nil {
+			if err := connectKPA500(kpa500Cfg.Port); err != nil {
+				log.Printf("kpa500: connecting to %s failed: %v", kpa500Cfg.Port, err)
+			}
+		} else {
+			log.Printf("kpa500: saved port %s no longer exists, not connecting", kpa500Cfg.Port)
+		}
+	}
+
 	setAmpBackend := func(backend string) error {
-		if backend != "spe" && backend != "rf2k" {
+		if backend != "spe" && backend != "rf2k" && backend != "kpa500" && backend != "none" {
 			return fmt.Errorf("unknown PA backend %q", backend)
 		}
 		// Only one backend is ever meant to be actually connected at a time
-		// (ampPort/ampOn/etc. are shared between both) -- but switching this
-		// choice alone doesn't by itself disconnect whichever one is still
-		// physically open, so do that here. Found live (2026-12-04): without
-		// this, switching to "rf2k" while an SPE amp was still connected over
-		// serial left that real connection running but orphaned the moment
-		// any rf2k connect attempt cleared the shared ampPort field out from
-		// under it.
-		if backend == "rf2k" {
+		// (ampPort/ampOn/etc. are shared between all three) -- but switching
+		// this choice alone doesn't by itself disconnect whichever one is
+		// still physically open, so do that here. Found live (2026-12-04):
+		// without this, switching to "rf2k" while an SPE amp was still
+		// connected over serial left that real connection running but
+		// orphaned the moment any rf2k connect attempt cleared the shared
+		// ampPort field out from under it -- same reasoning extends to the
+		// third backend below.
+		if backend != "spe" {
 			if err := connectAmp(""); err != nil {
-				log.Printf("main: closing SPE PA before switching to RF2K-S failed: %v", err)
+				log.Printf("main: closing SPE PA before switching backend failed: %v", err)
 			}
+		}
+		if backend != "rf2k" {
+			if err := connectRF2K("", 0); err != nil {
+				log.Printf("main: closing RF2K-S before switching backend failed: %v", err)
+			}
+		}
+		if backend != "kpa500" {
+			if err := connectKPA500(""); err != nil {
+				log.Printf("main: closing KPA-500 before switching backend failed: %v", err)
+			}
+		}
+		switch backend {
+		case "none":
+			// No controllable PA at all (Nutzer-Wunsch: a "---" choice for
+			// anyone without one) -- the three disconnects above already
+			// leave everything closed; nothing to auto-connect.
+		case "rf2k":
 			if rf2kCfg.Auto && rf2kCfg.Host != "" {
 				if err := connectRF2K(rf2kCfg.Host, rf2kCfg.Port); err != nil {
 					log.Printf("rf2k: auto-connecting to %s:%d failed: %v", rf2kCfg.Host, rf2kCfg.Port, err)
 				}
 			}
-		} else {
-			if err := connectRF2K("", 0); err != nil {
-				log.Printf("main: closing RF2K-S before switching to SPE failed: %v", err)
+		case "kpa500":
+			if kpa500Cfg.Auto && kpa500Cfg.Port != "" {
+				if err := connectKPA500(kpa500Cfg.Port); err != nil {
+					log.Printf("kpa500: auto-connecting to %s failed: %v", kpa500Cfg.Port, err)
+				}
 			}
+		default:
 			if speCfg.Auto && speCfg.Port != "" {
 				if err := connectAmp(speCfg.Port); err != nil {
 					log.Printf("spe: auto-connecting to %s failed: %v", speCfg.Port, err)
@@ -3587,21 +3812,31 @@ func main() {
 			log.Printf("spe: opening %s failed: %v", startPort, err)
 		}
 	}
+	// -kpa500port is an explicit CLI override, same precedence as -speport
+	// above: it wins regardless of the saved backend/auto-connect choice
+	// (the kpa500Cfg.Auto startup connect above only fires when nothing here
+	// is given).
+	if *kpa500Port != "" {
+		if err := connectKPA500(*kpa500Port); err != nil {
+			log.Printf("kpa500: opening %s failed: %v", *kpa500Port, err)
+		}
+	}
 
 	controls := web.Controls{
 		ConnectAmp:         userConnectAmp,
 		SetAmpAuto:         setAmpAuto,
 		SetAmpTxTimeout:    setAmpTxTimeout,
-		SetAmpMaxPower:     setAmpMaxPower,
-		AmpPowerOn:         ampDo((*spe.Amp).PowerOn),
-		AmpPowerOff:        ampDo((*spe.Amp).PowerOff),
+		AmpPowerOn:         ampPowerOn,
+		AmpPowerOff:        ampPowerOff,
 		AmpToggleOper:      ampToggleOper,
 		AmpCycleLevel:      ampDo((*spe.Amp).CyclePowerLevel),
-		AmpCycleAntenna:    ampDo((*spe.Amp).CycleAntenna),
+		AmpCycleAntenna:    ampCycleAntenna,
 		AmpTune:            paTune,
 		SetAmpBackend:      setAmpBackend,
 		ConnectRF2K:        userConnectRF2K,
 		SetRF2KAuto:        setRF2KAuto,
+		ConnectKPA500:      userConnectKPA500,
+		SetKPA500Auto:      setKPA500Auto,
 		ConnectDXCluster:   userConnectDXCluster,
 		SetDXClusterAuto:   setDXClusterAuto,
 		Connect:            connectFromUI,
@@ -3692,6 +3927,27 @@ func main() {
 				return err
 			}
 			return conn.Send(fmt.Sprintf("NL%d", which))
+		},
+		// Transmission Output Limiter master ON/OFF ("LP2" -- the PF-key
+		// function Kenwood calls "MAX-Po", screenshots supplied by the user
+		// 2026-12-09). Simple toggle, no mode/band gating documented (unlike
+		// TX EQ above) -- the per-mode/per-band ceilings themselves ("LP1")
+		// are read-only here, not exposed for editing.
+		SetMaxPowerLimiter: func(on bool) error {
+			// Locked ON while a configured PA is on (Nutzer-Wunsch
+			// 2026-12-09, same reasoning as enforceMaxPower's own comment
+			// above): a plain client-side disabled button isn't enough on
+			// its own, since this is reachable directly over the WS too.
+			if !on {
+				if _, ampOn := st.PowerAndAmp(); ampOn {
+					return fmt.Errorf("Transmission Output Limiter (MAX-Po) cannot be switched off while the PA is on")
+				}
+			}
+			conn := rm.current()
+			if conn == nil {
+				return fmt.Errorf("not connected to radio")
+			}
+			return conn.Send(cat.EncodeMaxPowerLimiter(on))
 		},
 		SetNotch: func(on bool) error {
 			conn := rm.current()
@@ -3947,11 +4203,6 @@ func main() {
 			})
 		},
 		SetPower: func(value int) error {
-			if _, ampOn := st.PowerAndAmp(); ampOn {
-				if max := int(ampMaxPowerW.Load()); value > max {
-					value = max
-				}
-			}
 			return sendEncoded(func() (string, error) { return cat.EncodePower(value) })
 		},
 		SetMicGain: func(value int) error {

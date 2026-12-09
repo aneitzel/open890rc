@@ -76,6 +76,7 @@ type Controls struct {
 	SetNotch           func(on bool) error
 	SetNotchWidth      func(w int) error
 	SetNotchPos        func(pos int) error
+	SetMaxPowerLimiter func(on bool) error
 	SetTXEQ            func(on bool) error
 	SetTXEQEffect      func(effect int) error
 	SetRXEQ            func(on bool) error
@@ -134,7 +135,6 @@ type Controls struct {
 	ConnectAmp      func(port string) error
 	SetAmpAuto      func(port string, enabled bool) error
 	SetAmpTxTimeout func(seconds int) error
-	SetAmpMaxPower  func(watts int) error
 	AmpPowerOn      func() error
 	AmpPowerOff     func() error
 	AmpToggleOper   func() error
@@ -147,6 +147,11 @@ type Controls struct {
 	// RF-KIT RF2K-S PA over its REST API. ConnectRF2K with host "" disconnects.
 	ConnectRF2K func(host string, port int) error
 	SetRF2KAuto func(host string, port int, enabled bool) error
+	// Elecraft KPA-500 PA over its serial port, a third backend alongside
+	// SPE/RF2K above (same "backend" selector, see SetAmpBackend). ConnectKPA500
+	// with port "" disconnects.
+	ConnectKPA500 func(port string) error
+	SetKPA500Auto func(port string, enabled bool) error
 	// DX cluster spot feed (Server Settings, "DX" tab), one shared connection
 	// for the whole server, like the PA backends above. ConnectDXCluster with
 	// host "" disconnects.
@@ -459,7 +464,7 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 	}
 
 	// PA commands only from clients that may see/use the PA (LAN, admins, PA flag)
-	if !paOK && (strings.HasPrefix(msg.Type, "amp") || msg.Type == "connectAmp" || msg.Type == "setAmpAuto" || msg.Type == "setAmpTxTimeout" || msg.Type == "setAmpMaxPower" || msg.Type == "setAmpBackend" || msg.Type == "connectRf2k" || msg.Type == "setRf2kAuto") {
+	if !paOK && (strings.HasPrefix(msg.Type, "amp") || msg.Type == "connectAmp" || msg.Type == "setAmpAuto" || msg.Type == "setAmpTxTimeout" || msg.Type == "setAmpBackend" || msg.Type == "connectRf2k" || msg.Type == "setRf2kAuto" || msg.Type == "connectKpa500" || msg.Type == "setKpa500Auto") {
 		log.Printf("web: %s ignored: client %s has no PA access", msg.Type, remote)
 		return
 	}
@@ -662,6 +667,8 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		err = s.controls.SetNotchPos(msg.Value)
 	case "setNbWidth":
 		err = s.controls.SetNBWidth(msg.Value)
+	case "setMaxPowerLimiter":
+		err = s.controls.SetMaxPowerLimiter(msg.Enabled)
 	case "setTxEq":
 		err = s.controls.SetTXEQ(msg.Enabled)
 	case "setTxEqEffect":
@@ -755,8 +762,6 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		}
 	case "setAmpTxTimeout":
 		err = s.controls.SetAmpTxTimeout(msg.Value)
-	case "setAmpMaxPower":
-		err = s.controls.SetAmpMaxPower(msg.Value)
 	case "ampPowerOn":
 		err = s.controls.AmpPowerOn()
 	case "ampPowerOff":
@@ -776,6 +781,19 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 			err = s.controls.ConnectRF2K(msg.Host, msg.Port)
 		} else {
 			err = s.controls.SetRF2KAuto(msg.Host, msg.Port, msg.Enabled)
+		}
+		ackType, message := "ampOk", ""
+		if err != nil {
+			ackType, message = "ampError", err.Error()
+		}
+		if payload, marshalErr := json.Marshal(serverError{Type: ackType, Message: message}); marshalErr == nil {
+			errCh <- payload
+		}
+	case "connectKpa500", "setKpa500Auto":
+		if msg.Type == "connectKpa500" {
+			err = s.controls.ConnectKPA500(msg.SerialPort)
+		} else {
+			err = s.controls.SetKPA500Auto(msg.SerialPort, msg.Enabled)
 		}
 		ackType, message := "ampOk", ""
 		if err != nil {
