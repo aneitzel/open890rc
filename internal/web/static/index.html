@@ -21,12 +21,17 @@
      again (covered inset back to 0), which is also how the old iOS behaved pre-notch. Needs
      a real iPhone to confirm, and -- since this value is only read when a Home Screen icon
      is added -- an existing installed icon must be deleted and re-added for it to take
-     effect; a plain reload is not enough. -->
+     effect; a plain reload is not enough.
+     Removing it alone did NOT fix it on the user's real iPhone (2026-12-10) -- see .top-edge
+     in style.css for the actual (zero-layout-cost) fix, ported from a tip the user found,
+     github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- See .top-edge in style.css for what this is and why. -->
+<div class="top-edge" aria-hidden="true"></div>
 <main class="controls-off booting">
   <div class="status-row">
     <div class="btn-group">

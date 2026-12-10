@@ -50,6 +50,43 @@ select,
   -webkit-touch-callout: default;
 }
 
+/* iOS 26/27 Home Screen web apps draw a "Liquid Glass" blur over the status bar unless a
+   fixed/sticky element near the top qualifies for WebKit's (undocumented) "fixed container
+   edge" color-extension check -- see the <div class="top-edge"> comment in index.html and the
+   big comment on the removed apple-mobile-web-app-status-bar-style meta tag above it for the
+   full story (Nutzer-Tipp 2026-12-10, github.com/tattsun/collie PR #34, which this is ported
+   from almost verbatim). This element is `position:fixed` (out of normal flow, costs no
+   layout space, unlike the user-rejected alternative of reserving real safe-area padding) AND
+   has no text content with its background-color clipped to that nonexistent text
+   (-webkit-background-clip: text) -- so nothing is ever actually painted on screen, it only
+   exists to satisfy WebKit's hit-test (a fixed element, >=90% viewport width, with a readable
+   background-color, no backdrop-filter above it). Gated to iOS Home Screen apps specifically
+   (@supports (-webkit-touch-callout:none) is a well-known Apple-only CSS feature-detect,
+   display-mode:standalone excludes a plain Safari tab) so this never touches any other
+   browser/platform. Unverified on a real device as of this comment (the collie PR itself was
+   unverified too, only cross-checked against Chromium's own box-geometry/hit-testing, not a
+   real iPhone) -- report back if the blur is still there after this. */
+.top-edge {
+  display: none;
+}
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    .top-edge {
+      display: block;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 12px;
+      z-index: 2147483647;
+      pointer-events: none;
+      background-color: var(--bg);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+  }
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -6196,6 +6233,19 @@ main.controls-off #scope-toggle-button.active {
     overscroll-behavior: contain;
     scrollbar-width: none;
     padding-bottom: 0.5rem; /* a little room below, so the rounded lower corners of the waterfall show */
+    /* Reclaims the dead space between the iOS safe area (status bar/Dynamic Island, handled
+       entirely by the OS, not touchable from here) and the first row (Nutzer-Report
+       2026-12-10, screenshot showing a sizeable dark gap above "70 kB/s ... REC ... AUDIO"
+       once .top-edge's iOS status-bar-blur fix let that gap be seen clearly for the first
+       time). Was the same 2.5rem as desktop (no phone-specific override existed) -- phone
+       needs far less breathing room up there than desktop's centred layout does. */
+    padding-top: 0.75rem;
+  }
+  /* .status-row's own -1.875rem (see its base rule's own comment) was tuned against the
+     2.5rem above; keeps the exact same ~0.625rem net gap below the padding now that the
+     padding itself shrank, rather than changing how close the row sits to that edge. */
+  .status-row {
+    margin-top: -0.125rem;
   }
   main > * {
     flex: none;
