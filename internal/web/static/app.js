@@ -100,6 +100,17 @@ const BANDS = [
   { value: "GEN", label: "GEN" },
 ];
 
+// The TS-890's actual tunable range (Nutzer-Wunsch 2026-12-10: "beim abstimmen ... sollen die
+// Grenzen des TS890 respektiert werden" -- clicking a digit up/down could run past it, e.g. to
+// 83.4 MHz). Shared by adjustFreq/hamrcTuneToFreq below and the keypad's own range check
+// further down (which already had this limit, just with the wrong upper bound: 60 MHz instead
+// of the real 74.8 MHz).
+const RADIO_MIN_HZ = 30_000;
+const RADIO_MAX_HZ = 74_800_000;
+function clampRadioHz(hz) {
+  return Math.min(RADIO_MAX_HZ, Math.max(RADIO_MIN_HZ, hz));
+}
+
 let ws = null;
 let currentHz = 0;
 let currentNB1 = false;
@@ -470,7 +481,7 @@ function renderFreq(hz) {
 }
 
 function adjustFreq(deltaHz) {
-  currentHz = Math.max(0, currentHz + deltaHz);
+  currentHz = clampRadioHz(currentHz + deltaHz);
   renderFreq(currentHz);
   sendSetFreq(currentHz);
 }
@@ -513,7 +524,7 @@ function sendSetFreq(hz) {
 // fromScope: hz is a frequency on the scope axis, which is centred on the displayed
 // frequency (VFO + RIT/XIT offset), so the VFO is hz minus that offset.
 window.hamrcTuneToFreq = function (hz, fromScope) {
-  currentHz = Math.max(0, hz - (fromScope ? freqTxOffsetHz : 0));
+  currentHz = clampRadioHz(hz - (fromScope ? freqTxOffsetHz : 0));
   renderFreq(currentHz);
   sendSetFreq(currentHz);
 };
@@ -5790,10 +5801,8 @@ let scopeRateOff = false; // spectrum off is client-only, the server never hears
 // off): digits and a comma (MHz), ENT tunes, CLR clears. What is typed shows
 // on the big frequency display (blinking caret) until ENT/CLR bring the real
 // frequency back. Also reacts to the real keyboard while the keypad is shown.
-// The TS-890 covers 30 kHz - 60 MHz.
+// The TS-890 covers RADIO_MIN_HZ-RADIO_MAX_HZ (see that constant's own comment).
 const freqKeypad = document.getElementById("freq-keypad");
-const KP_MIN_HZ = 30000;
-const KP_MAX_HZ = 60000000;
 let kpEntry = "";
 let kpFlashTimer = null;
 const KP_INT_SLOTS = 2; // MHz digits before the comma
@@ -5833,7 +5842,7 @@ function kpRender() {
     freqEl.appendChild(kpSlot(decPart[i] || ""));
   }
 }
-const KP_RANGE_TEXT = "0.03-60MHz"; // 10 characters, as wide as a frequency, so it fits at the full digit height
+const KP_RANGE_TEXT = "0.03-74.8MHz"; // slightly wider than a frequency now (was "0.03-60MHz", exactly 10 chars) -- freqEl's own scaleX squeeze (right below) handles the overflow
 function kpError() {
   // The possible range, in red, as large as fits on the display.
   clearTimeout(kpFlashTimer);
@@ -5868,7 +5877,7 @@ function kpPress(key) {
     if (!kpEntry) return;
     const mhz = parseFloat(kpEntry.replace(",", "."));
     const hz = Math.round(mhz * 1e6);
-    if (!(hz >= KP_MIN_HZ && hz <= KP_MAX_HZ)) {
+    if (!(hz >= RADIO_MIN_HZ && hz <= RADIO_MAX_HZ)) {
       kpError();
       return;
     }
