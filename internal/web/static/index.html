@@ -12,7 +12,16 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Open890RC">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<!-- No apple-mobile-web-app-status-bar-style (Nutzer-Report 2026-12-10: "mit dem latest
+     iOS wird die Mobilansicht oben leicht blurred") -- recent iOS (26/27) draws a "Liquid
+     Glass" blur over the status bar for installed Home Screen web apps whenever this meta
+     tag gives the page a covered top inset (observed even with the previous "black", non-
+     "black-translucent" value); there's no meta tag or CSS property to disable the blur
+     itself, only this: without the tag at all, the page simply starts below the status bar
+     again (covered inset back to 0), which is also how the old iOS behaved pre-notch. Needs
+     a real iPhone to confirm, and -- since this value is only read when a Home Screen icon
+     is added -- an existing installed icon must be deleted and re-added for it to take
+     effect; a plain reload is not enough. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="style.css">

@@ -4807,6 +4807,7 @@ main.controls-off #scope-toggle-button.active {
 }
 main.controls-off .meter-analog,
 main.controls-off .swr-meter-svg,
+main.controls-off .alc-meter-svg,
 main.controls-off .s-meter-svg {
   opacity: 0.4;
   filter: grayscale(0.5);
