@@ -152,6 +152,15 @@ var bandRanges = []struct {
 }{
 	{"1.8", 1_800_000, 2_000_000},
 	{"3.5", 3_500_000, 4_000_000},
+	// 60m/4m (Nutzer-Wunsch 2026-12-10): neither has its own BU band-stacking
+	// register on the TS-890 (bandNames above stays exactly the 11 Kenwood-
+	// defined slots, unchanged) -- these are jump-to-frequency entries only
+	// (see BANDS/BAND_FREQ_JUMPS in app.js), so their name here is just the
+	// label itself ("60m"/"4m"), not an MHz-string like the real BU bands.
+	// Ranges are a reasonable encompassing guess (not an official IARU
+	// bandplan lookup), wide enough for the EU secondary allocations without
+	// overlapping 80m/40m or 6m/GEN.
+	{"60m", 5_300_000, 5_450_000},
 	{"7", 7_000_000, 7_300_000},
 	{"10", 10_100_000, 10_150_000},
 	{"14", 14_000_000, 14_350_000},
@@ -160,6 +169,7 @@ var bandRanges = []struct {
 	{"24", 24_890_000, 24_990_000},
 	{"28", 28_000_000, 29_700_000},
 	{"50", 50_000_000, 54_000_000},
+	{"4m", 70_000_000, 70_500_000},
 }
 
 // BandForFrequency returns which band name's range contains hz, or "GEN" if

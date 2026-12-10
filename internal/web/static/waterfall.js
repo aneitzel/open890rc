@@ -635,6 +635,9 @@
     userEnabled = enabled;
     applyEffectiveEnabled();
   };
+  // Forces an immediate overlay redraw (bandplan.js: after a setting change,
+  // the strip must update right away, not wait for the next incoming row).
+  window.hamrcRedrawScope = drawOverlay;
   window.hamrcSetWaterfallRadioOff = function (off) {
     radioOff = off;
     applyEffectiveEnabled();
@@ -1010,6 +1013,7 @@
       overlayCtx.fillRect(0, y, overlayWidth, lh);
     }
     overlayCtx.restore();
+    return { specRows, sx, sy };
   }
 
   function drawOverlay() {
@@ -1022,7 +1026,12 @@
     // after turning the scope off — visible through the off-hint div, which
     // has no background of its own (just centered text).
     if (!scopeEnabled) return;
-    drawSpectrumGrid();
+    const grid = drawSpectrumGrid();
+    // IARU band plan strip (bandplan.js), drawn right after the grid so it
+    // sits under the VFO line/RIT-XIT markers/corner labels below.
+    if (window.hamrcBandplanDraw && vfoHz && spanHz) {
+      window.hamrcBandplanDraw(overlayCtx, overlayWidth, overlayHeight, grid.specRows, grid.sx, grid.sy, vfoHz - spanHz / 2, vfoHz + spanHz / 2);
+    }
     if (!vfoHz || !spanHz) return;
     // center mode: VFO is always the middle of the span — except while the
     // line is being dragged, then it follows the pointer.

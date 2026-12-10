@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Open890RC</title>
+<title>Open890RC v1.1.1</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3">
@@ -310,7 +310,7 @@
              "none") -- with a real PA connected, enforceAmpPower already caps
              the radio's own PWR, making this redundant/confusing there (see
              applyMaxPowerButton in app.js). -->
-        <div class="btn-group desktop-only-group" id="maxpower-group"><button type="button" id="maxpower-button" title="Transmission Output Limiter (MAX-Po) ein/aus">MAX-Po</button></div>
+        <div class="btn-group desktop-only-group" id="maxpower-group"><button type="button" id="maxpower-button" title="MAX-Po (Transmission Output Limiter) Ein/Aus">MPWR</button></div>
         <div class="btn-group"><button type="button" id="agc-button">AGC OFF</button></div>
         <div class="btn-group"><button type="button" id="ant-button" data-i18n-title title="Antenne umschalten (Taste &quot;N&quot;)">ANT 1</button></div>
         <!-- Desktop only (Nutzer-Wunsch, 2026-12-04): the TS-890's dedicated
@@ -366,6 +366,7 @@
       <div class="btn-group"><button type="button" id="pa-level-button">500W</button></div>
       <div class="btn-group"><button type="button" id="pa-oper-button" title="PA OPERATE">OPER</button></div>
       <div class="btn-group"><button type="button" id="pa-ant-button" data-i18n-title title="SPE Antenne umschalten (sofern an der PA eingerichtet) (Taste &quot;A&quot;)">ANT --</button></div>
+      <div class="btn-group"><button type="button" id="pa-reset-button" data-i18n-title title="Fehlerzustand der PA zurücksetzen">RESET</button></div>
     </div>
     <!-- RIT/XIT: identical knob (same .rit-knob* classes, reused — only the
          SVG gradient ids differ per instance, since id="..." must be unique
@@ -483,6 +484,12 @@
       <input type="checkbox" id="scope-smooth-checkbox" checked>
       Smooth
     </label>
+    <!-- IARU band plan strip, ported from open705's bandplan.js (Nutzer-Wunsch
+         2026-12-09: "bandplananzeige aus open705 übernehmen"), positioned here
+         right of Smooth per the same request. Short click toggles the strip,
+         long press (onLongPress, app.js) opens #bandplan-overlay (region,
+         transparency, height, font size, position). -->
+    <div class="btn-group scope-smooth-group"><button type="button" id="iaru-button" class="small-btn" data-i18n-title title="Bandplan einblenden, lange drücken für Einstellungen">IARU</button></div>
     <select id="scope-color-select" class="scope-span-select" aria-label="Farbschema für Wasserfall" data-i18n-title title="Farbschema für Wasserfall"></select>
     <!-- Ported from open705's scope title bar (Nutzer-Wunsch, 2026-11-30);
          moved here from inside the spectrum canvas on a follow-up request
@@ -513,6 +520,25 @@
          Verzögerung) -- positioned/filled in waterfall.js's mousemove handler, see its own
          comment there for why this replaces the native title-attribute tooltip. -->
     <div id="dxspot-tooltip" class="dxspot-tooltip" hidden></div>
+    <div id="freq-keypad" class="freq-keypad" hidden>
+      <div class="kp-grid">
+        <button type="button" class="kp-key" data-key="1" style="grid-area: k1">1</button>
+        <button type="button" class="kp-key" data-key="2" style="grid-area: k2">2</button>
+        <button type="button" class="kp-key" data-key="3" style="grid-area: k3">3</button>
+        <button type="button" class="kp-key kp-clr" data-key="CLR" style="grid-area: clr">CLR</button>
+        <button type="button" class="kp-key" data-key="4" style="grid-area: k4">4</button>
+        <button type="button" class="kp-key" data-key="5" style="grid-area: k5">5</button>
+        <button type="button" class="kp-key" data-key="6" style="grid-area: k6">6</button>
+        <button type="button" class="kp-key" data-key="." style="grid-area: comma">.</button>
+        <button type="button" class="kp-key" data-key="7" style="grid-area: k7">7</button>
+        <button type="button" class="kp-key" data-key="8" style="grid-area: k8">8</button>
+        <button type="button" class="kp-key" data-key="9" style="grid-area: k9">9</button>
+        <button type="button" class="kp-key kp-ent" data-key="ENT" style="grid-area: ent">ENT</button>
+        <button type="button" class="kp-key" data-key="0" style="grid-area: k0">0</button>
+      </div>
+    </div>
+  </div>
+
     <!-- Desktop only: chat between the browsers connected to this server (chat.go, initChat in app.js). Small pill
          bottom left in the waterfall, click opens the panel; both can be dragged around over the waterfall. -->
     <div id="chat" class="chat" hidden>
@@ -524,6 +550,11 @@
           <button type="button" id="chat-clear" class="chat-min chat-clear" title="Gesamten Chat löschen" aria-label="Gesamten Chat löschen" hidden>
             <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.2c0 .5.4.8.9.8h5c.5 0 .9-.3.9-.8L12 4M6.6 6.5v5M9.4 6.5v5"/></svg>
           </button>
+          <div class="level-slider header-opacity-slider" data-i18n-title title="Transparenz">
+            <div class="level-slider-track"></div>
+            <div class="level-slider-fill" id="chat-opacity-fill"></div>
+            <input type="range" id="chat-opacity-slider" min="50" max="100" step="5" value="100" aria-label="Transparenz">
+          </div>
           <button type="button" id="chat-min" class="chat-min" title="Verkleinern">&minus;</button>
         </div>
         <div id="chat-log" class="chat-log"></div>
@@ -533,17 +564,21 @@
       </div>
     </div>
     <!-- Desktop only: FT8 decoder output (ft8dec.go, ported from open705; feeds off the
-         RX audio already flowing to the browsers, internal/ft8dec). Same small-pill/
-         draggable-panel chrome as the chat window above (Nutzer-Wunsch 2026-11-30: keep
-         open890rc's own window design, not open705's own decoder window), mirrored at the
-         opposite (bottom right) corner so the two don't overlap by default. -->
+         RX audio already flowing to the browsers, internal/ft8dec). Draggable like the chat
+         window above, but NOT minimizable to a pill (Nutzer-Wunsch 2026-12-09: "soll nicht
+         zur Pille verkleinert werden können") -- the FT8 on/off button itself is the only
+         way to show/hide this window, see ft8ApplyState. Mirrored at the opposite (bottom
+         right) corner from chat so the two don't overlap by default. -->
     <div id="ft8" class="ft8" hidden>
-      <button type="button" id="ft8-pill" class="chat-pill" title="FT8">FT8 <span id="ft8-count"></span></button>
-      <div id="ft8-panel" class="chat-panel ft8-panel" hidden>
+      <div id="ft8-panel" class="chat-panel ft8-panel">
         <div id="ft8-head" class="chat-head">
           <span class="chat-title">FT8</span>
           <span id="ft8-status" class="chat-online"></span>
-          <button type="button" id="ft8-min" class="chat-min" title="Verkleinern">&minus;</button>
+          <div class="level-slider header-opacity-slider" data-i18n-title title="Transparenz">
+            <div class="level-slider-track"></div>
+            <div class="level-slider-fill" id="ft8-opacity-fill"></div>
+            <input type="range" id="ft8-opacity-slider" min="50" max="100" step="5" value="100" aria-label="Transparenz">
+          </div>
         </div>
         <!-- Header spans are built dynamically by app.js's ft8BuildHeader(), not hand-written
              here any more: the column ORDER is now user-draggable (Nutzer-Wunsch 2026-12-06,
@@ -577,6 +612,11 @@
             <input type="checkbox" id="dxspot-overlay-checkbox">
             <span data-i18n>Im Spektrum</span>
           </label>
+          <div class="level-slider header-opacity-slider" data-i18n-title title="Transparenz">
+            <div class="level-slider-track"></div>
+            <div class="level-slider-fill" id="dxspot-opacity-fill"></div>
+            <input type="range" id="dxspot-opacity-slider" min="50" max="100" step="5" value="100" aria-label="Transparenz">
+          </div>
           <button type="button" id="dxspot-min" class="chat-min" title="Verkleinern">&minus;</button>
         </div>
         <!-- Collapsible filter panel (Nutzer-Wunsch 2026-12-06): defaults closed to save
@@ -619,24 +659,6 @@
         <div id="dxspot-log" class="chat-log dxspot-log"></div>
       </div>
     </div>
-    <div id="freq-keypad" class="freq-keypad" hidden>
-      <div class="kp-grid">
-        <button type="button" class="kp-key" data-key="1" style="grid-area: k1">1</button>
-        <button type="button" class="kp-key" data-key="2" style="grid-area: k2">2</button>
-        <button type="button" class="kp-key" data-key="3" style="grid-area: k3">3</button>
-        <button type="button" class="kp-key kp-clr" data-key="CLR" style="grid-area: clr">CLR</button>
-        <button type="button" class="kp-key" data-key="4" style="grid-area: k4">4</button>
-        <button type="button" class="kp-key" data-key="5" style="grid-area: k5">5</button>
-        <button type="button" class="kp-key" data-key="6" style="grid-area: k6">6</button>
-        <button type="button" class="kp-key" data-key="." style="grid-area: comma">.</button>
-        <button type="button" class="kp-key" data-key="7" style="grid-area: k7">7</button>
-        <button type="button" class="kp-key" data-key="8" style="grid-area: k8">8</button>
-        <button type="button" class="kp-key" data-key="9" style="grid-area: k9">9</button>
-        <button type="button" class="kp-key kp-ent" data-key="ENT" style="grid-area: ent">ENT</button>
-        <button type="button" class="kp-key" data-key="0" style="grid-area: k0">0</button>
-      </div>
-    </div>
-  </div>
   <!-- Desktop only: values only, no ticks, under the waterfall - the distance from the
        centre (the VFO) in kHz, -/+ in tenths of the displayed span (filled by waterfall.js) -->
   <div id="wf-scale" class="wf-scale" aria-hidden="true"></div>
@@ -729,11 +751,16 @@
         <input type="number" id="autooff-minutes" min="0" max="999" placeholder="0">
         <span>min</span>
       </label>
-      <label data-i18n-title title="TX wird automatisch abgebrochen, wenn das SWR diese Grenze überschreitet (ausser bei TUNE)">TX/SWR Protection: <span class="ctrl-max" id="swr-protect-value"></span>
-        <div class="level-slider" id="swr-protect-level-slider">
-          <div class="level-slider-track"></div>
-          <div class="level-slider-fill" id="swr-protect-fill"></div>
-          <input type="range" id="swr-protect-slider" min="15" max="60" step="1" value="35">
+      <label data-i18n-title title="TX automatisch abbrechen, wenn das SWR die eingestellte Grenze überschreitet (ausser bei TUNE)">
+        <span>TX / SWR Protection</span>
+        <div class="swr-protect-row">
+          <input type="checkbox" id="swr-protect-enabled" checked aria-label="TX/SWR Protection aktiv">
+          <div class="level-slider" id="swr-protect-level-slider">
+            <div class="level-slider-track"></div>
+            <div class="level-slider-fill" id="swr-protect-fill"></div>
+            <input type="range" id="swr-protect-slider" min="15" max="60" step="1" value="35">
+          </div>
+          <span class="ctrl-max" id="swr-protect-value"></span>
         </div>
       </label>
     </div>
@@ -850,6 +877,7 @@
       <button type="button" class="overlay-tab" data-tab="tx">TX (Mic)</button>
       <button type="button" class="overlay-tab" data-tab="lang" data-i18n>Sprache</button>
       <button type="button" class="overlay-tab" data-tab="ssl">HTTPS</button>
+      <button type="button" class="overlay-tab" data-tab="about" data-i18n>Info</button>
     </div>
     <div class="overlay-tabpanels">
       <div class="overlay-tabpanel" data-tab="rx">
@@ -979,6 +1007,12 @@
         <div class="overlay-caption" data-i18n>HTTPS-Zertifikat</div>
         <p class="ssl-help" data-i18n>Der Server signiert sein Zertifikat mit einer eigenen CA. Installiert man diese CA einmal auf Handy oder Rechner und vertraut ihr, kommt keine Zertifikatswarnung mehr für diese IP/hostname.</p>
         <p class="ssl-help"><a href="/ca.crt" id="ssl-ca-link" class="ssl-link" data-i18n>CA-Zertifikat laden (open890rc-ca.crt)</a></p>
+      </div>
+      <div class="overlay-tabpanel" data-tab="about" hidden>
+        <p class="ssl-help">Open890RC - web-based remote for KENWOOD TS890</p>
+        <p class="ssl-help">Inspired by Tony Collen (AE0KW, silent key) released under the MIT License.</p>
+        <p class="ssl-help"><a href="https://github.com/aneitzel/open890rc" target="_blank" rel="noopener noreferrer" class="ssl-link">https://github.com/aneitzel/open890rc</a></p>
+        <p class="ssl-help"><strong>Disclaimer.</strong> Open890RC is an unofficial, independent project. It is not made, endorsed or supported by Kenwood or JVCKENWOOD. Kenwood, TS-890 and all other product names, logos and trademarks belong to their respective owners and are used only to identify the equipment this software works with. Use it at your own risk; no warranty of any kind.</p>
       </div>
     </div>
     <div class="overlay-actions">
@@ -1228,10 +1262,6 @@
   <div class="overlay-panel">
     <h2>FT8 Einstellungen</h2>
     <label>
-      <span>Transparenz Fenster <span class="ctrl-max" id="ft8-opacity-value"></span></span>
-      <input type="range" class="slider" id="ft8-opacity-slider" min="20" max="100" step="5" value="100">
-    </label>
-    <label>
       <span>Eigener Locator</span>
       <input type="text" id="ft8-locator-input" maxlength="6" placeholder="z.B. JN47" autocapitalize="characters" autocomplete="off" spellcheck="false">
     </label>
@@ -1243,6 +1273,45 @@
     <div id="ft8-cty-status" class="overlay-status"></div>
     <div class="overlay-actions">
       <button type="button" id="ft8-settings-close">Schliessen</button>
+    </div>
+  </div>
+</div>
+
+<!-- IARU band plan settings (lange Druck auf den IARU-Button), ported from
+     open705's bandplan-overlay — region, transparency, strip height/font size,
+     top/bottom position, all per-browser (localStorage). -->
+<div id="bandplan-overlay" class="overlay" hidden>
+  <div class="overlay-panel">
+    <h2>IARU Bandplan</h2>
+    <label data-i18n-title title="Welcher Bandplan der IARU gezeigt wird: Region 1 Europa/Afrika/Naher Osten, Region 2 Nord-/Südamerika, Region 3 Asien/Pazifik">
+      <span>Region</span>
+      <select id="bandplan-region">
+        <option value="r1">Region 1 (Europa, Afrika)</option>
+        <option value="r2">Region 2 (Amerika)</option>
+        <option value="r3">Region 3 (Asien, Pazifik)</option>
+      </select>
+    </label>
+    <label>
+      <span>Transparenz <span class="ctrl-max" id="bandplan-alpha-value"></span></span>
+      <input type="range" class="slider" id="bandplan-alpha-slider" min="0" max="90" step="5" value="45">
+    </label>
+    <label>
+      <span>Höhe <span class="ctrl-max" id="bandplan-height-value"></span></span>
+      <input type="range" class="slider" id="bandplan-height-slider" min="8" max="48" step="1" value="23">
+    </label>
+    <label>
+      <span>Schrift <span class="ctrl-max" id="bandplan-font-value"></span></span>
+      <input type="range" class="slider" id="bandplan-font-slider" min="7" max="32" step="1" value="13">
+    </label>
+    <label class="center-row">Position
+      <div class="btn-group" id="bandplan-pos-buttons">
+        <button type="button" id="bandplan-pos-top">Oben</button>
+        <button type="button" id="bandplan-pos-bottom">Unten</button>
+        <button type="button" id="bandplan-pos-divider" data-i18n-title title="Im Wasserfall, direkt unter der Trennlinie Spektrum/Wasserfall">Wasserfall</button>
+      </div>
+    </label>
+    <div class="overlay-actions">
+      <button type="button" id="bandplan-overlay-close">Schliessen</button>
     </div>
   </div>
 </div>
@@ -1282,10 +1351,6 @@
       <button type="button" id="dx-connect" data-i18n>verbinden</button>
       <span class="overlay-status" id="dx-status"></span>
     </div>
-    <label>
-      <span data-i18n>Transparenz</span> <span class="ctrl-max" id="dxspot-opacity-value"></span>
-      <input type="range" class="slider" id="dxspot-opacity-slider" min="20" max="100" step="5" value="100">
-    </label>
     <label title="Spots älter als dieser Wert werden ausgeblendet, Farbe verblasst mit dem Alter">
       <span data-i18n>Maximales Alter eines Spots</span> <span class="ctrl-max" id="dxspot-age-value"></span>
       <input type="range" class="slider" id="dxspot-age-slider" min="5" max="60" step="5" value="30">
@@ -1527,5 +1592,6 @@
 <script src="app.js"></script>
 <script src="audio.js"></script>
 <script src="waterfall.js"></script>
+<script src="bandplan.js"></script>
 </body>
 </html>

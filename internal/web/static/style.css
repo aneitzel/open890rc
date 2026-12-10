@@ -2097,6 +2097,16 @@ main {
 .level-slider input[type="range"]:disabled {
   cursor: default;
 }
+/* Unobtrusive transparency slider in the Chat/FT8/DX spot header rows (Nutzer-Wunsch
+   2026-12-09: "soll wie der mic empfindlichkeitsslider aus den settings sein", but
+   narrow enough to sit quietly in the title bar instead of a full-width settings
+   row) -- reuses the exact .level-slider/-track/-fill/thumb look, just fixed-width
+   and not flex:1, so it doesn't eat the header's remaining space. */
+.header-opacity-slider {
+  flex: 0 0 44px;
+  width: 44px;
+  margin-right: 0.2rem;
+}
 
 /* Admin-only VoIP controls (##KN3 level, ##KN4 jitter buffer): shown to
    everyone (not hidden — Nutzer-Wunsch, 2026-10-14, replacing jitter-row's
@@ -2108,6 +2118,19 @@ main {
    setting, not a radio command, so it must stay usable without admin). */
 #voip-level-row label:has(input:disabled),
 #jitter-row label:has(input:disabled) {
+  opacity: 0.4;
+}
+/* TX/SWR Protection row (Nutzer-Wunsch 2026-12-10: merged from two separate rows -- an
+   "aktiv" checkbox row and a slider row -- into one compact "heading, then checkbox + slider
+   side by side" row, "verschwedet zuviel Platz"): checkbox and slider as flex siblings instead
+   of each in their own stacked .overlay-panel label. Dims only the SLIDER (not the checkbox
+   itself) while disabled, same convention as the VOIP level/jitter sliders above. */
+.swr-protect-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.swr-protect-row:has(#swr-protect-slider:disabled) .level-slider {
   opacity: 0.4;
 }
 
@@ -5383,6 +5406,7 @@ main { position: relative; }
    while recording. */
 button.audio-btn,
 #scope-toggle-button,
+#iaru-button,
 main.controls-off #scope-toggle-button.active {
   background: linear-gradient(#383a40, #232529);
   color: #8b8e95;
@@ -5393,7 +5417,8 @@ main.controls-off #scope-toggle-button.active {
 button.audio-btn.power-on,
 button.audio-btn.active,
 #audio-button.active,
-#scope-toggle-button.active {
+#scope-toggle-button.active,
+#iaru-button.active {
   background: linear-gradient(#383a40, #232529);
   color: #d2ffdc;
   text-shadow: 0 0 5px #4ade80, 0 0 12px #22c55e;
@@ -5436,8 +5461,11 @@ main.controls-off #scope-toggle-button.active {
     0 2px 2px rgba(0, 0, 0, 0.6), 0 0 16px rgba(74, 222, 128, 0.4);
 }
 
-/* SPEC glows less than the other lit keys (Nutzer-Wunsch 2026-11-02). */
-#scope-toggle-button.active {
+/* SPEC glows less than the other lit keys (Nutzer-Wunsch 2026-11-02). IARU
+   matches SPEC's whole design/size (Nutzer-Wunsch 2026-12-09), including
+   this dimmer glow instead of the stronger one above. */
+#scope-toggle-button.active,
+#iaru-button.active {
   color: #9fd9ae;
   text-shadow: 0 0 4px rgba(74, 222, 128, 0.55);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), inset 0 -2px 4px rgba(0, 0, 0, 0.55), inset 0 0 8px rgba(74, 222, 128, 0.1),
@@ -5608,7 +5636,11 @@ main.controls-off #scope-toggle-button.active {
     height: 141px;
     border-radius: 10px;
     border: 1px solid rgba(255, 255, 255, 0.18);
-    background: rgba(8, 10, 14, 0.82);
+    /* --ft8-bg-alpha: set from app.js's chatApplyOpacity via the header slider
+       (same shared CSS variable name/pattern as .ft8-panel/.dxspot-panel below,
+       each panel only ever sets its own inline value); fallback 0.82 is the
+       original fixed value, used until the slider's init call runs. */
+    background: rgba(8, 10, 14, var(--ft8-bg-alpha, 0.82));
     color: rgba(255, 255, 255, 0.85);
     overflow: hidden;
   }
@@ -5684,18 +5716,19 @@ main.controls-off #scope-toggle-button.active {
   }
 
 /* Phone: the chat covers the whole waterfall area (like the analog meter does), opened by a message from somebody else
-   or by the CHAT key next to EASY MODE, closed with the minus in its header. No dragging, no sizing. */
+   or by the CHAT key next to EASY MODE, closed with the minus in its header. No dragging, no sizing.
+   left/top/width/height are set by chatSyncPhoneRect (app.js) instead of a flat inset:0 -- #chat moved out of
+   .waterfall-wrap to be a direct child of <main> (Nutzer-Wunsch 2026-12-09: draggable across the whole page on
+   desktop, not just .waterfall-wrap's own clipped box), so inset:0 here would now cover the WHOLE main panel
+   instead of just the waterfall area underneath it. No !important: the JS-set inline styles must be able to win. */
 @media (max-width: 799px) {
   .chat {
-    left: 0 !important;
-    top: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
     font-size: 0.82rem; /* gleiche Grösse wie Desktop (Nutzer-Wunsch 2026-11-05) */
     touch-action: auto;
   }
   .chat.chat-closed { display: none; }
   .chat-pill { display: none; }
+  .header-opacity-slider { display: none; } /* no room in the phone's full-screen chat header */
   .chat-panel {
     width: 100% !important;
     height: 100% !important;

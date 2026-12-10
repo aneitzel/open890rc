@@ -27,8 +27,8 @@ import (
 	"open890rc/internal/config"
 	"open890rc/internal/dxcluster"
 	"open890rc/internal/hub"
-	"open890rc/internal/radio"
 	"open890rc/internal/kpa500"
+	"open890rc/internal/radio"
 	"open890rc/internal/rf2k"
 	"open890rc/internal/spe"
 	"open890rc/internal/state"
@@ -683,38 +683,83 @@ func main() {
 	}
 
 	// TS-890's own Transmission Output Limiter ("MAX-Po", "LP2") mirrors the
-	// PA's on/off state exactly, same pattern as enforceLinearAmp below --
-	// Nutzer-Wunsch 2026-12-09: with a configured PA connected, the radio's
-	// OWN per-band/per-mode power ceilings (its "LP1" settings, not exposed
-	// here -- configured on the radio itself) are the real, hardware-level
-	// safety limit, so MAX-Po goes on the moment the PA does and is not left
-	// switchable off again while the PA is still on (see SetMaxPowerLimiter's
-	// own guard further below) -- no independent baseline to restore on
-	// PA-off: "off" is the desired value whenever there's no PA, exactly like
-	// LA1.
+	// PA's OPERATE state (not merely on/standby any more, Nutzer-Wunsch
+	// 2026-12-10: "automatische Aktivierung ... soll erst kommen wenn eine
+	// angeschlossene PA in OPERATING geht" -- a PA just sitting in STANDBY
+	// isn't drawing drive, so there's nothing to guard against yet, and the
+	// user is free to switch MAX-Po manually while in STANDBY). Once the PA
+	// DOES enter OPERATE, this mirrors the on/off side of it: see
+	// ensureMaxPowerConfirmed below for the other, more important half --
+	// going INTO operate must not let the PA key up before MAX-Po is
+	// actually confirmed on by the radio, which this reactive mirror alone
+	// (always one poll cycle behind the PA's own status) cannot guarantee.
+	// Not left switchable off again while the PA is still operating (see
+	// SetMaxPowerLimiter's own guard further below) -- no independent
+	// baseline to restore when the PA leaves OPERATE: "off" is the desired
+	// value whenever it isn't, exactly like LA1.
 	var lastMaxPowerOn atomic.Int32
 	enforceMaxPower := func() {
 		if st.Snapshot().AmpPort == "" {
 			return
 		}
-		_, ampOn := st.PowerAndAmp()
+		operate := st.AmpOperate()
 		conn := rm.current()
 		if conn == nil {
 			return
 		}
 		want := int32(1)
-		if ampOn {
+		if operate {
 			want = 2
 		}
 		if lastMaxPowerOn.Load() == want {
 			return
 		}
-		if err := conn.Send(cat.EncodeMaxPowerLimiter(ampOn)); err != nil {
+		if err := conn.Send(cat.EncodeMaxPowerLimiter(operate)); err != nil {
 			log.Printf("main: setting TS-890 Transmission Output Limiter (MAX-Po) failed: %v", err)
 			return
 		}
 		lastMaxPowerOn.Store(want)
-		log.Printf("main: PA %s, TS-890 Transmission Output Limiter (MAX-Po) set to %s", map[bool]string{true: "on", false: "off"}[ampOn], map[bool]string{true: "ON", false: "OFF"}[ampOn])
+		log.Printf("main: PA %s, TS-890 Transmission Output Limiter (MAX-Po) set to %s", map[bool]string{true: "operating", false: "not operating"}[operate], map[bool]string{true: "ON", false: "OFF"}[operate])
+	}
+
+	// maxPowerConfirmTimeout: how long ampToggleOper (below) waits for the TS-890 to
+	// echo back LP21 (MAX-Po confirmed ON) before giving up and refusing to let the PA
+	// enter OPERATE at all (Nutzer-Wunsch 2026-12-10: "sichergestellt werden das die
+	// PA erst auf OPER geht wenn MaxPO am TS890 bestätigt ist um eine Übersteuerung mit
+	// zuviel Leistung in jedem Fall zu vermeiden"). Not measured against the real
+	// radio -- a generous but bounded safety margin, same spirit as the PA-TUNE LED-wait
+	// loop further below.
+	const maxPowerConfirmTimeout = 3 * time.Second
+	// ensureMaxPowerConfirmed is the actual safety interlock: called from ampToggleOper
+	// right BEFORE it would command the PA into OPERATE, never after. enforceMaxPower
+	// above is purely reactive (runs after a PA status poll already reports a new
+	// operate state) and so cannot by itself guarantee MAX-Po is on before the PA keys
+	// up -- this instead sends LP21 and actively waits for the radio's own LP21 reply
+	// (state.maxPowerLimiterOn, set from cat.ParseMaxPowerLimiter) before returning nil,
+	// or an error if that confirmation never arrives, which ampToggleOper then uses to
+	// refuse the OPERATE command outright (the PA stays in STANDBY).
+	ensureMaxPowerConfirmed := func() error {
+		if st.Snapshot().MaxPowerLimiterOn {
+			lastMaxPowerOn.Store(2) // already confirmed on, e.g. the user switched it on manually first
+			return nil
+		}
+		conn := rm.current()
+		if conn == nil {
+			return fmt.Errorf("not connected to radio")
+		}
+		if err := conn.Send(cat.EncodeMaxPowerLimiter(true)); err != nil {
+			return fmt.Errorf("enabling MAX-Po failed: %w", err)
+		}
+		deadline := time.Now().Add(maxPowerConfirmTimeout)
+		for time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+			if st.Snapshot().MaxPowerLimiterOn {
+				lastMaxPowerOn.Store(2)
+				log.Println("main: MAX-Po confirmed ON by the TS-890, PA may enter OPERATE")
+				return nil
+			}
+		}
+		return fmt.Errorf("MAX-Po Bestätigung vom TS890 blieb aus, PA bleibt in STANDBY")
 	}
 
 	// TS-890's own "Linear Amplifier" menu item (LA1, Nutzer-Wunsch
@@ -784,15 +829,40 @@ func main() {
 	// "ist die einstellbar?"), range 1.5:1-6.0:1 (15-60 tenths).
 	var swrProtectLimitTenths atomic.Int64
 	swrProtectLimitTenths.Store(35)
+	// swrProtectEnabled: whether the whole feature is enforced at all
+	// (Nutzer-Wunsch 2026-12-10, "Option um SWR protection aus/anzuschalten
+	// hinzufügen") — default true, since the feature was always-on before
+	// this flag existed and should keep working for anyone who never
+	// touches the new checkbox.
+	var swrProtectEnabled atomic.Bool
+	swrProtectEnabled.Store(true)
+	type swrProtectConfig struct {
+		Tenths int `json:"tenths"`
+		// Pointer so an older config file (written before this flag existed)
+		// reads back as nil, not false -- which would otherwise silently
+		// turn protection off for everyone already using it.
+		Enabled *bool `json:"enabled"`
+	}
 	if data, ok := cfgStore.Read("swrprotect"); ok {
-		var c struct {
-			Tenths int `json:"tenths"`
-		}
-		if json.Unmarshal(data, &c) == nil && c.Tenths >= 15 && c.Tenths <= 60 {
-			swrProtectLimitTenths.Store(int64(c.Tenths))
+		var c swrProtectConfig
+		if json.Unmarshal(data, &c) == nil {
+			if c.Tenths >= 15 && c.Tenths <= 60 {
+				swrProtectLimitTenths.Store(int64(c.Tenths))
+			}
+			if c.Enabled != nil {
+				swrProtectEnabled.Store(*c.Enabled)
+			}
 		}
 	}
 	st.SetSWRProtectLimit(float64(swrProtectLimitTenths.Load()) / 10)
+	st.SetSWRProtectEnabled(swrProtectEnabled.Load())
+	saveSWRProtectConfig := func() {
+		enabled := swrProtectEnabled.Load()
+		data, _ := json.Marshal(swrProtectConfig{Tenths: int(swrProtectLimitTenths.Load()), Enabled: &enabled})
+		if err := cfgStore.Write("swrprotect", data); err != nil {
+			log.Printf("main: saving SWR protection config to %s failed: %v", *configFile, err)
+		}
+	}
 	setSWRProtectLimit := func(tenths int) error {
 		if tenths < 15 {
 			tenths = 15
@@ -802,16 +872,24 @@ func main() {
 		}
 		swrProtectLimitTenths.Store(int64(tenths))
 		st.SetSWRProtectLimit(float64(tenths) / 10)
-		data, _ := json.Marshal(struct {
-			Tenths int `json:"tenths"`
-		}{tenths})
-		if err := cfgStore.Write("swrprotect", data); err != nil {
-			log.Printf("main: saving SWR protection limit to %s failed: %v", *configFile, err)
+		saveSWRProtectConfig()
+		broadcastState()
+		return nil
+	}
+	setSWRProtectEnabled := func(enabled bool) error {
+		swrProtectEnabled.Store(enabled)
+		st.SetSWRProtectEnabled(enabled)
+		if !enabled {
+			swrTripped.Store(false) // don't leave a stale trip latched while the feature is off
 		}
+		saveSWRProtectConfig()
 		broadcastState()
 		return nil
 	}
 	enforceSWRProtection := func() {
+		if !swrProtectEnabled.Load() {
+			return
+		}
 		snap := st.Snapshot()
 		if !(snap.TX || snap.AmpTX) {
 			swrTripped.Store(false)
@@ -838,7 +916,10 @@ func main() {
 			}
 		}
 		log.Printf("main: SWR protection tripped (SWR %.1f > %.1f:1), TX aborted", swr, limit)
-		if payload, err := json.Marshal(map[string]string{"type": "txSwrAbort"}); err == nil {
+		// limit included so the client can show the actual configured trip point that fired,
+		// not a hardcoded guess (Nutzer-Wunsch 2026-12-10: "Diese Message anpassen auf den
+		// eingestellten Wert").
+		if payload, err := json.Marshal(map[string]any{"type": "txSwrAbort", "limit": limit}); err == nil {
 			h.Broadcast(payload)
 		}
 	}
@@ -3124,6 +3205,12 @@ func main() {
 					antenna = strconv.Itoa(ant.Number)
 				}
 				st.SetAmpStatus(true, mode == rf2k.ModeOperate, false, "", "", "", info.Device, float64(pw.Forward.Value), pw.SWR.Value, antenna)
+				// Tune button feedback (Nutzer-Wunsch 2026-12-10): no RCU/LED dance like the
+				// SPE Expert's own paTune, just reflecting the amp's own reported tuner mode
+				// back so the TUNE button blinks for as long as AUTO_TUNING lasts.
+				if tuner, err := c.GetTuner(); err == nil {
+					st.SetAmpTuning(tuner.Mode == "AUTO_TUNING")
+				}
 				enforceAmpTuner()
 				enforceMaxPower()
 				enforceLinearAmp()
@@ -3163,6 +3250,15 @@ func main() {
 		return nil
 	}
 	ampToggleOper := func() error {
+		// Going from STANDBY into OPERATE: MAX-Po must be confirmed on first (Nutzer-Wunsch
+		// 2026-12-10), so this blocks here -- see ensureMaxPowerConfirmed's own comment.
+		// Going the other way (OPERATE -> STANDBY) needs no such guard, it only ever
+		// reduces risk.
+		if !st.AmpOperate() {
+			if err := ensureMaxPowerConfirmed(); err != nil {
+				return err
+			}
+		}
 		if c, err := currentRF2K(); err == nil {
 			mode, err := c.GetOperateMode()
 			if err != nil {
@@ -3234,6 +3330,20 @@ func main() {
 		return ampDo((*spe.Amp).CycleAntenna)()
 	}
 
+	// RESET button (Nutzer-Wunsch 2026-12-10): clears the PA's own latched error/fault
+	// state. RF2K-S has a documented call for this (POST /error/reset); the KPA-500 has
+	// one too (kpa500.Amp.ClearFault, already implemented but never wired to a button
+	// until now); the SPE Expert has no equivalent in this codebase.
+	ampResetError := func() error {
+		if c, err := currentRF2K(); err == nil {
+			return c.ResetError()
+		}
+		if _, err := currentKPA500(); err == nil {
+			return kpa500Do((*kpa500.Amp).ClearFault)()
+		}
+		return fmt.Errorf("not supported for this PA")
+	}
+
 	// PA TUNE: the amp's ATU needs an RF carrier. Press TUNE on the amp, switch
 	// the radio to CW at 10W, key it, and hold the carrier until the amp's
 	// front-panel TUNE LED (only visible in its RCU LCD frames) goes out again,
@@ -3249,6 +3359,14 @@ func main() {
 	var tuneMu sync.Mutex
 	var tuneCancel chan struct{} // non-nil while a tune run is active
 	paTune := func() error {
+		// RF2K-S: a single fire-and-forget API call (Nutzer-Wunsch 2026-12-10), unlike the
+		// SPE Expert's own elaborate RCU/LED-watching dance below -- the amplifier runs its
+		// own tune cycle, we just trigger it and let pollRF2K's GetTuner() poll (mode
+		// AUTO_TUNING) reflect progress back via st.SetAmpTuning for the UI. No cancel
+		// support: no documented way to abort an RF2K-S tune once started.
+		if c, err := currentRF2K(); err == nil {
+			return c.Tune()
+		}
 		a, err := currentAmp()
 		if err != nil {
 			return err
@@ -3823,31 +3941,33 @@ func main() {
 	}
 
 	controls := web.Controls{
-		ConnectAmp:         userConnectAmp,
-		SetAmpAuto:         setAmpAuto,
-		SetAmpTxTimeout:    setAmpTxTimeout,
-		AmpPowerOn:         ampPowerOn,
-		AmpPowerOff:        ampPowerOff,
-		AmpToggleOper:      ampToggleOper,
-		AmpCycleLevel:      ampDo((*spe.Amp).CyclePowerLevel),
-		AmpCycleAntenna:    ampCycleAntenna,
-		AmpTune:            paTune,
-		SetAmpBackend:      setAmpBackend,
-		ConnectRF2K:        userConnectRF2K,
-		SetRF2KAuto:        setRF2KAuto,
-		ConnectKPA500:      userConnectKPA500,
-		SetKPA500Auto:      setKPA500Auto,
-		ConnectDXCluster:   userConnectDXCluster,
-		SetDXClusterAuto:   setDXClusterAuto,
-		Connect:            connectFromUI,
-		SetKnsAuto:         setKnsAuto,
-		SetAutoOffMinutes:  setAutoOffMinutes,
-		SetSWRProtectLimit: setSWRProtectLimit,
-		RadioPower:         radioPower,
-		SetKnsMac:          setKnsMac,
-		SetFrequency:       setFrequency,
-		SetMode:            setMode,
-		SetBand:            setBand,
+		ConnectAmp:           userConnectAmp,
+		SetAmpAuto:           setAmpAuto,
+		SetAmpTxTimeout:      setAmpTxTimeout,
+		AmpPowerOn:           ampPowerOn,
+		AmpPowerOff:          ampPowerOff,
+		AmpToggleOper:        ampToggleOper,
+		AmpCycleLevel:        ampDo((*spe.Amp).CyclePowerLevel),
+		AmpCycleAntenna:      ampCycleAntenna,
+		AmpResetError:        ampResetError,
+		AmpTune:              paTune,
+		SetAmpBackend:        setAmpBackend,
+		ConnectRF2K:          userConnectRF2K,
+		SetRF2KAuto:          setRF2KAuto,
+		ConnectKPA500:        userConnectKPA500,
+		SetKPA500Auto:        setKPA500Auto,
+		ConnectDXCluster:     userConnectDXCluster,
+		SetDXClusterAuto:     setDXClusterAuto,
+		Connect:              connectFromUI,
+		SetKnsAuto:           setKnsAuto,
+		SetAutoOffMinutes:    setAutoOffMinutes,
+		SetSWRProtectLimit:   setSWRProtectLimit,
+		SetSWRProtectEnabled: setSWRProtectEnabled,
+		RadioPower:           radioPower,
+		SetKnsMac:            setKnsMac,
+		SetFrequency:         setFrequency,
+		SetMode:              setMode,
+		SetBand:              setBand,
 		SetAGC: func(value string) error {
 			return sendEncoded(func() (string, error) { return cat.EncodeAGC(value) })
 		},
@@ -3934,13 +4054,13 @@ func main() {
 		// TX EQ above) -- the per-mode/per-band ceilings themselves ("LP1")
 		// are read-only here, not exposed for editing.
 		SetMaxPowerLimiter: func(on bool) error {
-			// Locked ON while a configured PA is on (Nutzer-Wunsch
-			// 2026-12-09, same reasoning as enforceMaxPower's own comment
-			// above): a plain client-side disabled button isn't enough on
+			// Locked ON while the PA is OPERATING, not merely on/standby any more
+			// (Nutzer-Wunsch 2026-12-10, same reasoning as enforceMaxPower's own
+			// comment above): a plain client-side disabled button isn't enough on
 			// its own, since this is reachable directly over the WS too.
 			if !on {
-				if _, ampOn := st.PowerAndAmp(); ampOn {
-					return fmt.Errorf("Transmission Output Limiter (MAX-Po) cannot be switched off while the PA is on")
+				if st.AmpOperate() {
+					return fmt.Errorf("Transmission Output Limiter (MAX-Po) cannot be switched off while the PA is operating")
 				}
 			}
 			conn := rm.current()

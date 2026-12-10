@@ -100,6 +100,11 @@ type State struct {
 	// cmd/open890rc/main.go owns the actual enforcement, this is just the
 	// configured value, for display/persistence, see SetSWRProtectLimit).
 	swrProtectLimit float64
+	// Whether TX SWR protection is enforced at all (Nutzer-Wunsch 2026-12-10,
+	// default true -- the feature existed before this flag and was always
+	// enforced, so default-enabled keeps existing behaviour unless the user
+	// explicitly turns it off), cmd/open890rc/main.go owns enforcement.
+	swrProtectEnabled bool
 	// TX audio level sent to the radio, in tenths of a percent of full
 	// scale (90 = 9.0%, see internal/audio/tx.go's TXAttenuation) -- a
 	// global setting, applies to every connected browser's TX audio, not
@@ -359,6 +364,14 @@ func (s *State) SetSWRProtectLimit(limit float64) {
 	s.swrProtectLimit = limit
 }
 
+// SetSWRProtectEnabled records whether TX SWR protection is enforced at all,
+// for display and persistence.
+func (s *State) SetSWRProtectEnabled(enabled bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.swrProtectEnabled = enabled
+}
+
 // SetTXAttenTenths records the configured TX audio level (tenths of a
 // percent of full scale), for display and persistence.
 func (s *State) SetTXAttenTenths(tenths int) {
@@ -507,6 +520,7 @@ type Snapshot struct {
 	KnsMac               string                `json:"knsMac"`
 	AutoOffMinutes       int                   `json:"autoOffMinutes"`
 	SWRProtectLimit      float64               `json:"swrProtectLimit"`
+	SWRProtectEnabled    bool                  `json:"swrProtectEnabled"`
 	TxAttenTenths        int                   `json:"txAttenTenths"`
 	AmpTxTimeout         int                   `json:"ampTxTimeout"`
 	AmpBackend           string                `json:"ampBackend"`
@@ -1398,6 +1412,7 @@ func (s *State) Snapshot() Snapshot {
 		KnsMac:               s.knsMac,
 		AutoOffMinutes:       s.autoOffMinutes,
 		SWRProtectLimit:      s.swrProtectLimit,
+		SWRProtectEnabled:    s.swrProtectEnabled,
 		TxAttenTenths:        s.txAttenTenths,
 		AmpTxTimeout:         s.ampTxTimeout,
 		KPA500SavedPort:      s.kpa500SavedPort,

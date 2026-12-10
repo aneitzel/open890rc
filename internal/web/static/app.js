@@ -77,9 +77,17 @@ const MODES = [
 // Displayed in meters (matching how hams actually refer to bands), but the
 // value sent to the server is the MHz-based identifier internal/cat/cat.go's
 // EncodeBand expects.
+// 60m/4m (Nutzer-Wunsch 2026-12-10) have no BU band-stacking register on the TS-890 --
+// unlike every other entry here, their "value" is the label itself, not an MHz-string
+// (bandDropdown's onSelect below intercepts exactly these two values and jumps straight to
+// a fixed frequency via BAND_FREQ_JUMPS instead of sending "setBand"). cat.BandForFrequency
+// (Go) mirrors the same two names so the dropdown still highlights correctly once tuned
+// into either range.
+const BAND_FREQ_JUMPS = { "60m": 5_354_000, "4m": 70_000_000 };
 const BANDS = [
   { value: "1.8", label: "160m" },
   { value: "3.5", label: "80m" },
+  { value: "60m", label: "60m" },
   { value: "7", label: "40m" },
   { value: "10", label: "30m" },
   { value: "14", label: "20m" },
@@ -88,6 +96,7 @@ const BANDS = [
   { value: "24", label: "12m" },
   { value: "28", label: "10m" },
   { value: "50", label: "6m" },
+  { value: "4m", label: "4m" },
   { value: "GEN", label: "GEN" },
 ];
 
@@ -1975,22 +1984,28 @@ function tweenOpacityTo(el, toOpacity, durationMs) {
 }
 
 // Which parts of .waterfall-wrap should visually blur/dim once the radio is
-// off. Normally everything EXCEPT #chat: chat stays sharp and usable while
-// just the radio is off (other browsers' sessions may still be live and
-// chatting, Nutzer-Wunsch 2026-11-05 "könnte der chat immer aktiv sein,
-// auch wenn die Station aus ist") — a filter on an ancestor can't be
-// exempted for one descendant (same reasoning as .meter-block/#status-info
-// elsewhere in this file), so chat's siblings are blurred individually
-// instead of the whole wrap. But once THIS session has actually ended
-// (sessionEnded — "Session beenden" clicked, the WebSocket is closed for
-// good), chat can't do anything here either way, so it gets the same
-// blurred/dim treatment as everything else — returning the whole wrap as
-// one element then is simpler and visually identical anyway (blurring the
-// parent blurs its whole rendered subtree regardless).
+// off. Normally everything in the wrap itself, PLUS the FT8/DX spot windows
+// (#ft8/#dxspot) EXCEPT #chat: chat stays sharp and usable while just the
+// radio is off (other browsers' sessions may still be live and chatting,
+// Nutzer-Wunsch 2026-11-05 "könnte der chat immer aktiv sein, auch wenn die
+// Station aus ist"), but FT8/DX spots show live data that means nothing
+// without a radio connection, so they blur like the scope itself. #chat/
+// #ft8/#dxspot all used to be children of .waterfall-wrap (so chat needed an
+// explicit exclusion filter on wrap.children, and ft8/dxspot were simply
+// included via that same list) — moved out to be direct children of <main>
+// instead (Nutzer-Wunsch 2026-12-09: draggable across the whole page, not
+// just clipped to the waterfall's own overflow:hidden box), so ft8/dxspot
+// must now be added back in explicitly, by id, rather than relying on DOM
+// nesting. Once THIS session has actually ended (sessionEnded — "Session
+// beenden" clicked, the WebSocket is closed for good), chat can't do
+// anything here either way, so it gets the same blurred/dim treatment too.
 function waterfallBlurTargets(wrap) {
   if (!wrap) return [];
-  if (sessionEnded) return [wrap];
-  return [...wrap.children].filter((c) => c.id !== "chat");
+  const ft8 = document.getElementById("ft8");
+  const dx = document.getElementById("dxspot");
+  const chat = document.getElementById("chat");
+  if (sessionEnded) return [wrap, ft8, dx, chat].filter(Boolean);
+  return [wrap, ft8, dx].filter(Boolean);
 }
 
 function playShutdownAnimation() {
@@ -2262,9 +2277,13 @@ function makeDropdown(buttonId, menuId, items, onSelect) {
 const modeDropdown = makeDropdown("mode-button", "mode-menu", MODES, (mode) =>
   send({ type: "setMode", mode })
 );
-const bandDropdown = makeDropdown("band-button", "band-menu", BANDS, (band) =>
-  send({ type: "setBand", band })
-);
+const bandDropdown = makeDropdown("band-button", "band-menu", BANDS, (band) => {
+  if (Object.prototype.hasOwnProperty.call(BAND_FREQ_JUMPS, band)) {
+    window.hamrcTuneToFreq(BAND_FREQ_JUMPS[band]);
+    return;
+  }
+  send({ type: "setBand", band });
+});
 // Wire-level values stay "A"/"B"/"C" (matching cat.EncodeIFFilter/FL00-02).
 // Displayed as "FILA"/"FILB"/"FILC" (2026-10-12 user request, renamed from
 // the earlier "FIL1"/"FIL2"/"FIL3" — see this map's own history for why
@@ -3117,6 +3136,13 @@ function syncTxAtten(state) {
 const swrProtectSlider = document.getElementById("swr-protect-slider");
 const swrProtectValueEl = document.getElementById("swr-protect-value");
 const swrProtectFillEl = document.getElementById("swr-protect-fill");
+// On/off switch for the whole feature (Nutzer-Wunsch 2026-12-10, "Option um Settings SWR
+// protection aus/anzuschalten hinzufügen") -- the trip point slider stays visible but dims via
+// its own disabled state (.swr-protect-row:has(input:disabled) in style.css, same convention
+// as the VOIP level/jitter sliders) while disabled, since a remembered trip point is still
+// meaningful to look at even with protection off. Checkbox and slider share one compact row
+// now (Nutzer-Wunsch 2026-12-10, "verschwedet zuviel Platz") instead of two stacked rows.
+const swrProtectEnabledInput = document.getElementById("swr-protect-enabled");
 function updateSwrProtectLabel() {
   swrProtectValueEl.textContent = `${(Number(swrProtectSlider.value) / 10).toFixed(1)}:1`;
   setLevelFill(swrProtectFillEl, swrProtectSlider);
@@ -3130,11 +3156,18 @@ swrProtectSlider.addEventListener("change", () => {
   swrProtectDragging = false;
   send({ type: "setSwrProtectLimit", value: Number(swrProtectSlider.value) });
 });
+swrProtectEnabledInput.addEventListener("change", () => {
+  send({ type: "setSwrProtectEnabled", enabled: swrProtectEnabledInput.checked });
+});
 function syncSwrProtect(state) {
   if (!swrProtectDragging && state.swrProtectLimit) {
     swrProtectSlider.value = Math.round(state.swrProtectLimit * 10);
     updateSwrProtectLabel();
   }
+  if (document.activeElement !== swrProtectEnabledInput) {
+    swrProtectEnabledInput.checked = state.swrProtectEnabled;
+  }
+  swrProtectSlider.disabled = !state.swrProtectEnabled;
 }
 
 // VoIP audio input/output level ("##KN3", Nutzer-Wunsch 2026-10-14): same
@@ -3299,8 +3332,8 @@ const rxEqCycle = makeCycleButton(
 const maxPowerCycle = makeCycleButton(
   "maxpower-button",
   [
-    { value: false, label: "MAX-Po", title: "Transmission Output Limiter (MAX-Po) ein/aus" },
-    { value: true, label: "MAX-Po", title: "Transmission Output Limiter (MAX-Po) ein/aus" },
+    { value: false, label: "MPWR", title: "MAX-Po (Transmission Output Limiter) Ein/Aus" },
+    { value: true, label: "MPWR", title: "MAX-Po (Transmission Output Limiter) Ein/Aus" },
   ],
   (value) => send({ type: "setMaxPowerLimiter", enabled: value })
 );
@@ -3983,13 +4016,16 @@ let maxPowerAdminAllowed = false;
 // a configured PA is actually POWERED ON (state.ampOn -- not just connected:
 // enforceMaxPower in cmd/open890rc/main.go only locks it on while ampOn,
 // mirroring the exact same condition server-side, see SetMaxPowerLimiter's
-// own guard there). Nutzer-Wunsch 2026-12-09: with a PA, MAX-Po is switched
-// on automatically and not switchable off again while the PA stays on — the
-// TS-890's own per-band/per-mode ceilings ("LP1") become the real,
-// hardware-level safety limit then.
+// own guard there). Nutzer-Wunsch 2026-12-10: only locked while the PA is
+// actually OPERATING (not merely on/standby) -- MAX-Po is switched on
+// automatically the moment the PA enters OPERATE (with the radio's
+// confirmation required first, see ensureMaxPowerConfirmed server-side) and
+// not switchable off again until it leaves OPERATE — the TS-890's own
+// per-band/per-mode ceilings ("LP1") become the real, hardware-level safety
+// limit then.
 function applyMaxPowerButton(state) {
   maxPowerGroup.hidden = !maxPowerAdminAllowed;
-  maxPowerButton.disabled = !!state.ampOn;
+  maxPowerButton.disabled = !!state.ampOperate;
   maxPowerCycle.setCurrent(!!state.maxPowerLimiterOn);
 }
 
@@ -4638,6 +4674,7 @@ const paPowerButton = document.getElementById("pa-power-button");
 const paOperButton = document.getElementById("pa-oper-button");
 const paLevelButton = document.getElementById("pa-level-button");
 const paAntButton = document.getElementById("pa-ant-button");
+const paResetButton = document.getElementById("pa-reset-button");
 const PA_LEVEL_LABELS = { L: "500W", M: "1000W", H: "1500W" };
 let paOn = false;
 
@@ -4841,6 +4878,9 @@ kpa500AutoInput.addEventListener("change", () => {
 // it on via the serial control lines; operate/level are only meaningful while
 // it answers.
 paPowerButton.addEventListener("click", () => {
+  // RF2K-S: the button stays visible/lit to show reachability (Nutzer-Wunsch 2026-12-10),
+  // but there's no backend call to actually toggle it -- see applyAmpState's own comment.
+  if (paPowerButton.dataset.toggleSupported === "0") return;
   if (!paOn) {
     // shown right at the click (the PA needs a few seconds to answer); the "PA is on"
     // message follows from the transition in updatePaInfo
@@ -4875,6 +4915,7 @@ paLevelButton.addEventListener("click", () => send({ type: "ampCycleLevel" }));
 // unverified RCU-menu-navigation feature; sending the cycle command when
 // there's nothing to cycle to is expected to just be a no-op.
 paAntButton.addEventListener("click", () => send({ type: "ampCycleAntenna" }));
+paResetButton.addEventListener("click", () => send({ type: "ampResetError" }));
 const paTuneButton = document.getElementById("pa-tune-button");
 paTuneButton.addEventListener("click", () => send({ type: "ampTune" }));
 
@@ -5022,34 +5063,57 @@ function applyAmpState(state) {
   paAntButton.disabled = !paOn;
   paTuneButton.disabled = !paOn || (!!state.ampOperate && !state.ampTuning); // PA tunes in STANDBY only (while running, a click cancels)
   paTuneButton.classList.toggle("tuning", !!state.ampTuning); // blinks while tuning; click again cancels
+  paResetButton.disabled = !paOn;
   // Only buttons that actually do something for the active backend are
   // shown (Nutzer-Wunsch 2026-12-09: "wenn er das nicht hat braucht es auch
   // keine buttons hier" — about the KPA-500's missing antenna switching,
   // generalized to every PA-row button/backend combination) — a button for
   // a call that isn't wired for that backend would just silently answer "PA
   // not connected" if clicked, which is confusing, not merely redundant.
-  // TUNE and LEVEL (L/M/H) stay SPE Expert-only: the RF2K-S API documents a
-  // tuner too, but only a status read, no call to actually start a tune
-  // cycle (see cmd/open890rc/main.go's own comment on this), and has no
-  // L/M/H concept at all; the KPA-500 has neither (no ATU, fixed output). ANT
-  // (TX antenna cycling) DOES work on RF2K-S — its API documents switching
+  // LEVEL (L/M/H) stays SPE Expert-only: neither the RF2K-S nor the KPA-500
+  // has any L/M/H concept (fixed output on the KPA-500; the RF2K-S reports
+  // continuous power instead). TUNE (Nutzer-Wunsch 2026-12-10: wired to
+  // RF2K-S too, POST /api/tune, see paTune/pollRF2K in main.go) is shown for
+  // SPE and RF2K-S, hidden only for the KPA-500 (no ATU of its own). ANT (TX
+  // antenna cycling) DOES work on RF2K-S — its API documents switching
   // internal antennas (see ampCycleAntenna/rf2kCycleAntenna in main.go) — so
   // it's shown for both SPE and RF2K-S, only hidden for the KPA-500 (single
-  // TX path, no antenna switching of its own). PA (power on/off) has no
-  // documented call for RF2K-S either (ampPowerOn/ampPowerOff in main.go
-  // only dispatch to KPA-500/SPE) — hidden there, the RF2K-S "on" state
-  // comes from the settings connect/disconnect instead (pollRF2K always
-  // reports ampOn=true once reachable). Hidden outright rather than merely
-  // disabled, same reasoning as hiding the whole PA row when no backend is
-  // connected at all.
+  // TX path, no antenna switching of its own). RESET (Nutzer-Wunsch
+  // 2026-12-10, ampResetError in main.go) clears a latched PA fault — shown
+  // for RF2K-S (POST /error/reset) and the KPA-500 (ClearFault), hidden for
+  // the SPE Expert, which has no equivalent implemented here.
+  //
+  // PA (power on/off) stays VISIBLE for every backend, including RF2K-S
+  // (Nutzer-Wunsch 2026-12-10: "Wenn die RF2K-S PA nicht remote
+  // ausgeschaltet werden kann darf PA button da sein und leuchten sobald
+  // diese erreichbar ist" -- unlike the other buttons above, there IS
+  // something useful to show here even without a working toggle: whether
+  // the amp is reachable at all). RF2K-S has no documented call for this
+  // (ampPowerOn/ampPowerOff in main.go only dispatch to KPA-500/SPE), so its
+  // click handler is guarded to a no-op there instead (paPowerButton.dataset.
+  // toggleSupported, checked at the top of the click listener) -- NOT the
+  // native disabled attribute, which would dim it to 40% opacity
+  // (.btn-group button:disabled in style.css) and defeat the point. It
+  // still lights up normally via state.ampOn, which pollRF2K always reports
+  // true once the amp answers at all, i.e. exactly the "reachable" signal
+  // asked for. The KPA-500 is not affected: its own PowerOn/PowerOff ARE
+  // implemented (internal/kpa500/kpa500.go, from n1kdo/KPA500-remote), so
+  // its PA button keeps working as a real toggle.
   const speOnly = present && state.ampBackend === "spe";
+  const tuneSupported = present && state.ampBackend !== "kpa500";
   const antSupported = present && state.ampBackend !== "kpa500";
-  const powerSupported = present && state.ampBackend !== "rf2k";
-  for (const btn of [paTuneButton, paLevelButton]) {
-    btn.closest(".btn-group").hidden = !speOnly;
-  }
+  const resetSupported = present && state.ampBackend !== "spe";
+  const powerToggleSupported = present && state.ampBackend !== "rf2k";
+  paLevelButton.closest(".btn-group").hidden = !speOnly;
+  paTuneButton.closest(".btn-group").hidden = !tuneSupported;
+  paResetButton.closest(".btn-group").hidden = !resetSupported;
   paAntButton.closest(".btn-group").hidden = !antSupported;
-  paPowerButton.closest(".btn-group").hidden = !powerSupported;
+  paPowerButton.closest(".btn-group").hidden = !present;
+  // Deliberately NOT paPowerButton.disabled here: the native :disabled style dims the button
+  // to 40% opacity (.btn-group button:disabled in style.css), which would defeat the point --
+  // the button must still light up normally via its "active" class above when reachable. The
+  // click handler itself guards against sending a command RF2K-S has no backend for instead.
+  paPowerButton.dataset.toggleSupported = powerToggleSupported ? "1" : "0";
 }
 
 // --- TX meter scales ---------------------------------------------------
@@ -7029,6 +7093,33 @@ function applyState(state) {
     sqlSlider.applyValue(state.squelch);
     pwrSlider.applyValue(state.power);
   }
+  // One-time correction for the chat/FT8/DX spot pills' own default position
+  // (defaultPillPos, "unter den RIT/XIT Reglern", Nutzer-Wunsch 2026-12-09):
+  // each window's OWN initial placement runs synchronously during its own
+  // setup, before the first real state broadcast has resolved which
+  // conditionally-shown rows above #eq-row exist (the PA row, for one) —
+  // #eq-row shifts down once such a row appears, so that first placement can
+  // land up to one row's height too high (found live, 2026-12-09: 28px off).
+  // This re-checks after the FIRST applyState call (everything this layout
+  // depends on the broadcast for has resolved by then) and only touches a
+  // pill the user hasn't actually dragged yet (no saved pill-position key),
+  // so it never fights a real, intentional placement; a later resize/
+  // breakpoint change is handled separately (see e.g. chatSyncPhoneRect).
+  if (!pillDefaultsSettled) {
+    pillDefaultsSettled = true;
+    if (!chatOpen && !chatLoadPos(CHAT_PILL_POS_KEY)) {
+      const d = defaultPillPos(0);
+      if (d) chatPlace(d.x, d.y);
+    }
+    if (!ft8El.hidden && !ft8LoadPos(FT8_POS_KEY)) {
+      const d = defaultPillPos(1);
+      if (d) ft8Place(d.x, d.y);
+    }
+    if (!dxOpen && !dxLoadPos(DX_PILL_POS_KEY)) {
+      const d = defaultPillPos(2);
+      if (d) dxPlace(d.x, d.y);
+    }
+  }
 }
 
 buildSegmentMask("segMask");
@@ -7109,7 +7200,11 @@ function connect() {
       return;
     }
     if (data.type === "txSwrAbort") {
-      showTXSWRError("ERROR : SWR > 1:3 !!!");
+      // data.limit: the actual configured trip point that fired (Nutzer-Wunsch 2026-12-10,
+      // "Diese Message anpassen auf den eingestellten Wert") -- previously a hardcoded "1:3"
+      // regardless of what was actually configured.
+      const limit = Number.isFinite(data.limit) ? data.limit.toFixed(1) : swrProtectSlider.value / 10;
+      showTXSWRError(`! SWR Protection, SWR>${limit}:1 !`);
       return;
     }
     if (data.type === "txTotAbort") {
@@ -7227,7 +7322,37 @@ const chatLogEl = document.getElementById("chat-log");
 const chatInput = document.getElementById("chat-input");
 const chatCountEl = document.getElementById("chat-count");
 const chatOnlineEl = document.getElementById("chat-online");
+// Shared by chat/FT8/DX spots (Nutzer-Wunsch 2026-12-09): the default position
+// for a MINIMIZED pill, before it has ever been dragged -- "unter den RIT/XIT
+// Reglern, da ist Platz" (the area below the RIT/XIT knobs on desktop, inside
+// #eq-row's own column, is otherwise empty down to the waterfall below it).
+// Measured live against #eq-row rather than hardcoded, so it still lands in
+// the right spot across the different desktop breakpoints (800/1024/1280px)
+// this layout already has. index stacks multiple pills vertically (chat=0,
+// FT8=1, DX=2) so they don't default on top of each other. Only used when a
+// window's own PILL position was never saved yet -- the PANEL keeps its old
+// per-corner CSS default when opened for the first time, this only concerns
+// the minimized pill's default spot.
+const PILL_STACK_GAP = 30;
+// Set true once applyState's own one-time pill-default correction has run
+// (see its own comment there for why that extra pass is needed).
+let pillDefaultsSettled = false;
+function defaultPillPos(index) {
+  if (!window.matchMedia("(min-width: 800px)").matches) return null;
+  const main = document.querySelector("main");
+  const eqRow = document.getElementById("eq-row");
+  if (!main || !eqRow) return null;
+  const mr = main.getBoundingClientRect();
+  const er = eqRow.getBoundingClientRect();
+  if (!er.width || !er.height) return null; // eq-row not laid out yet
+  return { x: er.left - mr.left, y: er.bottom - mr.top + 8 + index * PILL_STACK_GAP };
+}
 const CHAT_POS_KEY = "open890rc.chatPos";
+// Separate pill-position key (Nutzer-Wunsch 2026-12-09, same fix FT8/DX spots
+// already got 2026-12-07, see DX_PILL_POS_KEY's own comment): without this,
+// dragging the open panel also silently moved where the pill would reappear
+// at next time, and vice versa.
+const CHAT_PILL_POS_KEY = "open890rc.chatPillPos";
 let chatAdmin = false; // set by applyAdminUi: admins can delete lines
 let chatLastSeq = 0;
 let chatEnabledByServer = true; // an admin can switch the chat off for everybody ("chatConfig" from the server)
@@ -7362,10 +7487,38 @@ function chatApplyOpen() {
   chatPill.hidden = chatOpen;
   chatEl.classList.toggle("chat-closed", chatPhoneMQ.matches && !chatOpen); // phone: nothing left over the waterfall
   document.getElementById("chat-mode-button").classList.toggle("active", chatOpen);
-  if (chatOpen) {
-    chatScrollEnd();
-    chatClamp();
+  if (chatOpen) chatScrollEnd();
+  // Phone: position/size is entirely chatSyncPhoneRect's job (matches the live waterfall-wrap
+  // rect) -- the desktop position-memory logic below would otherwise immediately overwrite it
+  // with a left/top meant for #chat's new <main> coordinate space (Nutzer-Wunsch 2026-12-09).
+  if (chatPhoneMQ.matches) {
+    chatSyncPhoneRect();
+    return;
   }
+  // Each of panel/pill applies its OWN remembered position when it becomes the visible one
+  // (same fix FT8/DX spots already got, see CHAT_PILL_POS_KEY's own comment above) -- falls
+  // back to the pill's RIT/XIT default spot (defaultPillPos) the very first time it's ever
+  // shown, or just re-clamps the current position if even that isn't available (e.g. a layout
+  // where #eq-row doesn't exist).
+  const p = chatLoadPos(chatPosKeyForState());
+  if (p) chatPlace(p.x, p.y);
+  else {
+    const d = !chatOpen ? defaultPillPos(0) : null;
+    if (d) chatPlace(d.x, d.y);
+    else chatClamp();
+  }
+}
+function chatPosKeyForState() {
+  return chatOpen ? CHAT_POS_KEY : CHAT_PILL_POS_KEY;
+}
+function chatLoadPos(key) {
+  try {
+    const p = JSON.parse(localStorage.getItem(key) || "null");
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) return p;
+  } catch (e) {
+    // fall through to null (default CSS/RIT-XIT position)
+  }
+  return null;
 }
 // keep the chat inside the waterfall area (window resized, panel opened near the edge)
 function chatClamp() {
@@ -7383,10 +7536,6 @@ function chatPlace(x, y) {
   chatEl.style.bottom = "auto";
   chatClamp();
 }
-try {
-  const p = JSON.parse(localStorage.getItem(CHAT_POS_KEY) || "null");
-  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) chatPlace(p.x, p.y);
-} catch (e) {}
 // drag by the pill or the panel header (not by its buttons/input); a click without moving opens/closes
 function chatDragHandle(el, onClick) {
   let sx = 0;
@@ -7396,7 +7545,7 @@ function chatDragHandle(el, onClick) {
   let moved = false;
   let down = false;
   el.addEventListener("pointerdown", (e) => {
-    if (chatPhoneMQ.matches || e.target.closest(".chat-min, .chat-clear")) return;
+    if (chatPhoneMQ.matches || e.target.closest(".chat-min, .chat-clear, .header-opacity-slider")) return;
     down = true;
     moved = false;
     sx = e.clientX;
@@ -7418,7 +7567,7 @@ function chatDragHandle(el, onClick) {
     down = false;
     if (moved) {
       try {
-        localStorage.setItem(CHAT_POS_KEY, JSON.stringify({ x: parseFloat(chatEl.style.left), y: parseFloat(chatEl.style.top) }));
+        localStorage.setItem(chatPosKeyForState(), JSON.stringify({ x: parseFloat(chatEl.style.left), y: parseFloat(chatEl.style.top) }));
       } catch (e) {}
     } else if (onClick) {
       onClick();
@@ -7505,6 +7654,61 @@ new ResizeObserver(() => {
   }, 300);
 }).observe(chatPanel);
 window.addEventListener("resize", chatClamp);
+// Phone-only: #chat's size/position there is meant to exactly cover the waterfall area
+// underneath it (see the CSS media-query block's own comment on why this is JS-driven now,
+// since #chat is no longer a DOM child of .waterfall-wrap). Recomputed on resize/orientation
+// change and once at init; a no-op on desktop.
+function chatSyncPhoneRect() {
+  if (!chatPhoneMQ.matches) return;
+  const wrap = document.querySelector(".waterfall-wrap");
+  const main = document.querySelector("main");
+  if (!wrap || !main) return;
+  const wr = wrap.getBoundingClientRect();
+  const mr = main.getBoundingClientRect();
+  chatEl.style.left = `${wr.left - mr.left}px`;
+  chatEl.style.top = `${wr.top - mr.top}px`;
+  chatEl.style.right = "auto";
+  chatEl.style.bottom = "auto";
+  chatEl.style.width = `${wr.width}px`;
+  chatEl.style.height = `${wr.height}px`;
+}
+window.addEventListener("resize", chatSyncPhoneRect);
+chatPhoneMQ.addEventListener("change", chatSyncPhoneRect);
+chatSyncPhoneRect();
+
+// Window transparency slider in the chat header (Nutzer-Wunsch 2026-12-09, same small
+// unobtrusive .level-slider look as the Mic Gain slider in Settings, chosen over a couple
+// of other mockups) -- same "drive the panel background's own alpha" approach as
+// ft8ApplyOpacity/dxApplyOpacity (see ft8ApplyOpacity's own comment for why), sharing the
+// same --ft8-bg-alpha CSS variable name (harmless, each panel only ever sets its own
+// inline value). Desktop only (hidden on phone, see style.css) since the phone chat
+// already covers the whole waterfall area and has no room in its header for it.
+const chatOpacitySlider = document.getElementById("chat-opacity-slider");
+const chatOpacityFillEl = document.getElementById("chat-opacity-fill");
+const CHAT_OPACITY_KEY = "open890rc.chatOpacity";
+function chatApplyOpacity(pct) {
+  chatPanel.style.setProperty("--ft8-bg-alpha", pct / 100);
+  setLevelFill(chatOpacityFillEl, chatOpacitySlider);
+}
+let chatOpacityPct = 100;
+try {
+  const v = Number(localStorage.getItem(CHAT_OPACITY_KEY));
+  if (Number.isFinite(v) && v >= 50 && v <= 100) chatOpacityPct = v;
+} catch (e) {
+  // default (100%)
+}
+chatOpacitySlider.value = chatOpacityPct;
+chatApplyOpacity(chatOpacityPct);
+chatOpacitySlider.addEventListener("input", () => {
+  chatOpacityPct = Number(chatOpacitySlider.value);
+  chatApplyOpacity(chatOpacityPct);
+  try {
+    localStorage.setItem(CHAT_OPACITY_KEY, String(chatOpacityPct));
+  } catch (e) {
+    // the slider still works, just won't persist
+  }
+});
+
 chatApplyOpen(); // initial (closed) state
 // CHAT key (phone, next to EASY MODE): shows/hides the chat in place of the waterfall
 document.getElementById("chat-mode-button").addEventListener("click", () => {
@@ -7521,7 +7725,9 @@ chatPhoneMQ.addEventListener("change", (e) => {
   chatOpen = false;
   chatApplyOpen();
 });
-// focusing the input must not scroll the (overflow:hidden) waterfall area underneath, which would shift the canvases
+// focusing the input must not scroll #chat's own container (main, previously the overflow:hidden
+// waterfall area, which this guarded against shifting the canvases of) -- kept as a harmless
+// no-op safety net now that #chat lives in <main> instead (Nutzer-Wunsch 2026-12-09).
 chatEl.parentElement.addEventListener("scroll", () => {
   const w = chatEl.parentElement;
   if (w.scrollTop || w.scrollLeft) {
@@ -7544,18 +7750,17 @@ chatApplyOpen();
 // desktop media query regardless of [hidden], see style.css.
 const ft8El = document.getElementById("ft8");
 const ft8Button = document.getElementById("ft8-button");
-const ft8Pill = document.getElementById("ft8-pill");
 const ft8Panel = document.getElementById("ft8-panel");
 const ft8LogEl = document.getElementById("ft8-log");
 const ft8ColsEl = document.getElementById("ft8-cols");
 const ft8CountEl = document.getElementById("ft8-count");
+// No minimize-to-pill for FT8 (Nutzer-Wunsch 2026-12-09, unlike chat/DX spots above) -- the
+// panel is always the visible form whenever #ft8 itself is shown (ft8El.hidden, toggled by
+// the on/off button, see ft8ApplyState). Only one remembered position, not a separate
+// pill/panel pair like FT8_PILL_POS_KEY used to be.
 const FT8_POS_KEY = "open890rc.ft8Pos";
-// Same separate pill/panel positions as DX_PILL_POS_KEY above (Nutzer-Report 2026-12-07, same
-// bug confirmed in the FT8 window too).
-const FT8_PILL_POS_KEY = "open890rc.ft8PillPos";
 const FT8_SIZE_KEY = "open890rc.ft8Size";
 let ft8On = false;
-let ft8Open = false;
 // What the log holds (the last 300 rows, same budget as the server's own
 // history): slot notes and decoded lines in the order they came.
 const ft8Rows = [];
@@ -7838,9 +8043,6 @@ function ft8History(slots) {
   for (const sl of slots) ft8PushSlot(sl);
   ft8Render();
 }
-function ft8PosKeyForState() {
-  return ft8Open ? FT8_POS_KEY : FT8_PILL_POS_KEY;
-}
 function ft8LoadPos(key) {
   try {
     const p = JSON.parse(localStorage.getItem(key) || "null");
@@ -7850,24 +8052,23 @@ function ft8LoadPos(key) {
   }
   return null;
 }
-function ft8ApplyOpen() {
-  ft8Panel.hidden = !ft8Open;
-  ft8Pill.hidden = ft8Open;
-  // Panel and pill each keep their OWN remembered position (Nutzer-Report 2026-12-07: "lege die
-  // Pille zurecht, klappe das Fenster auf, beim nächsten Minimieren ist die Pille wieder
-  // woanders") -- see DX_PILL_POS_KEY's own comment for the shared root cause with the DX spot
-  // window. Falls back to just re-clamping the current position if this state was never placed
-  // before.
-  const p = ft8LoadPos(ft8PosKeyForState());
+// Restores the remembered (or default) position whenever the window becomes visible -- no
+// pill/panel distinction any more (see FT8_POS_KEY's own comment), so this just needs to run
+// once per show rather than toggle anything.
+function ft8ApplyPosition() {
+  const p = ft8LoadPos(FT8_POS_KEY);
   if (p) ft8Place(p.x, p.y);
-  else ft8Clamp();
+  else {
+    const d = defaultPillPos(1);
+    if (d) ft8Place(d.x, d.y);
+    else ft8Clamp();
+  }
 }
-// Switched on/off for everybody (setFt8 in web.go); the window opens the
-// first time it comes on (same idea as chat auto-reopening for a message)
-// and closes when switched off, same as open705's own setFt8State. locator
-// is global too (every browser's settings window shows the same value) -
-// never overwritten while this browser's own settings overlay has focus in
-// the field (same "don't fight what the user is typing" guard the chat/
+// Switched on/off for everybody (setFt8 in web.go); the window shows whenever the decoder is
+// on and hides when switched off, same as open705's own setFt8State -- no separate minimized
+// state to track any more (Nutzer-Wunsch 2026-12-09). locator is global too (every browser's
+// settings window shows the same value) - never overwritten while this browser's own settings
+// overlay has focus in the field (same "don't fight what the user is typing" guard the chat/
 // frequency inputs use).
 function ft8ApplyState(on, locator) {
   ft8On = on;
@@ -7878,11 +8079,8 @@ function ft8ApplyState(on, locator) {
       ft8Rows.push({ note: "Warte auf den nächsten 15-s-Slot ..." });
       ft8Render();
     }
-    ft8Open = true;
-  } else {
-    ft8Open = false;
+    ft8ApplyPosition();
   }
-  ft8ApplyOpen();
   if (document.activeElement !== document.getElementById("ft8-locator-input")) {
     document.getElementById("ft8-locator-input").value = locator;
   }
@@ -7903,8 +8101,9 @@ function ft8Place(x, y) {
   ft8El.style.right = "auto";
   ft8Clamp();
 }
-// drag by the pill or the panel header (not by its minimise button); a click without moving opens/closes - same pattern as chatDragHandle above, not shared with it (ft8 has no phone layout to special-case, not worth a shared parameterised helper for two call sites)
-function ft8DragHandle(el, onClick) {
+// drag by the panel header - no pill/minimize any more (Nutzer-Wunsch 2026-12-09), so this is
+// just a plain drag, not the open/close toggle pattern chatDragHandle still needs.
+function ft8DragHandle(el) {
   let sx = 0;
   let sy = 0;
   let ox = 0;
@@ -7912,7 +8111,7 @@ function ft8DragHandle(el, onClick) {
   let moved = false;
   let down = false;
   el.addEventListener("pointerdown", (e) => {
-    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min")) return;
+    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".header-opacity-slider")) return;
     down = true;
     moved = false;
     sx = e.clientX;
@@ -7934,29 +8133,14 @@ function ft8DragHandle(el, onClick) {
     down = false;
     if (moved) {
       try {
-        localStorage.setItem(ft8PosKeyForState(), JSON.stringify({ x: parseFloat(ft8El.style.left), y: parseFloat(ft8El.style.top) }));
+        localStorage.setItem(FT8_POS_KEY, JSON.stringify({ x: parseFloat(ft8El.style.left), y: parseFloat(ft8El.style.top) }));
       } catch (e) {
         // the drag still works, just won't persist
       }
-    } else if (onClick) {
-      onClick();
     }
   });
 }
-ft8DragHandle(ft8Pill, () => {
-  ft8Open = true;
-  ft8ApplyOpen();
-});
-ft8DragHandle(document.getElementById("ft8-head"), null);
-ft8Pill.addEventListener("click", (e) => {
-  if (e.detail !== 0) return; // a real mouse click is handled by the drag handle; this is Enter/Space on the focused pill
-  ft8Open = true;
-  ft8ApplyOpen();
-});
-document.getElementById("ft8-min").addEventListener("click", () => {
-  ft8Open = false;
-  ft8ApplyOpen();
-});
+ft8DragHandle(document.getElementById("ft8-head"));
 try {
   const sz = JSON.parse(localStorage.getItem(FT8_SIZE_KEY) || "null");
   if (sz && Number.isFinite(sz.w) && Number.isFinite(sz.h)) {
@@ -7968,7 +8152,7 @@ try {
 }
 let ft8SizeTimer = 0;
 new ResizeObserver(() => {
-  if (ft8Panel.hidden) return;
+  if (ft8El.hidden) return;
   ft8Clamp();
   clearTimeout(ft8SizeTimer);
   ft8SizeTimer = setTimeout(() => {
@@ -7982,7 +8166,7 @@ new ResizeObserver(() => {
 }).observe(ft8Panel);
 window.addEventListener("resize", ft8Clamp);
 ft8Button.addEventListener("click", () => send({ type: "setFt8", enabled: !ft8On }));
-ft8ApplyOpen();
+ft8ApplyPosition();
 
 // FT8 settings (long press on the FT8 button, Nutzer-Wunsch 2026-11-30):
 // window transparency (purely local to this browser, like the Mic Gain
@@ -7993,8 +8177,11 @@ ft8ApplyOpen();
 // already, e.g. PROC/TX EQ/RX EQ) swallows the click that follows, so a
 // normal short click still only toggles the decoder.
 const ft8SettingsOverlay = document.getElementById("ft8-settings-overlay");
+// 2026-12-09: moved from its own row in the FT8 settings overlay to a small slider
+// directly in the FT8 window's own header (same reasoning/markup as chatOpacitySlider
+// below) - the settings overlay no longer has a transparency row at all.
 const ft8OpacitySlider = document.getElementById("ft8-opacity-slider");
-const ft8OpacityValueEl = document.getElementById("ft8-opacity-value");
+const ft8OpacityFillEl = document.getElementById("ft8-opacity-fill");
 const ft8LocatorInput = document.getElementById("ft8-locator-input");
 const ft8CtyFileInput = document.getElementById("ft8-cty-file");
 const ft8CtyStatusEl = document.getElementById("ft8-cty-status");
@@ -8013,12 +8200,12 @@ const FT8_OPACITY_KEY = "open890rc.ft8Opacity";
 // "window transparency" setting).
 function ft8ApplyOpacity(pct) {
   ft8Panel.style.setProperty("--ft8-bg-alpha", pct / 100);
-  ft8OpacityValueEl.textContent = `${pct}%`;
+  setLevelFill(ft8OpacityFillEl, ft8OpacitySlider);
 }
 let ft8OpacityPct = 100;
 try {
   const v = Number(localStorage.getItem(FT8_OPACITY_KEY));
-  if (Number.isFinite(v) && v >= 20 && v <= 100) ft8OpacityPct = v;
+  if (Number.isFinite(v) && v >= 50 && v <= 100) ft8OpacityPct = v;
 } catch (e) {
   // default (100%)
 }
@@ -8097,8 +8284,11 @@ const dxCallFilter = document.getElementById("dxspot-call-filter");
 const dxOverlayCheckbox = document.getElementById("dxspot-overlay-checkbox");
 const dxAgeSlider = document.getElementById("dxspot-age-slider");
 const dxAgeValueEl = document.getElementById("dxspot-age-value");
+// 2026-12-09: moved from its own row in the DX settings overlay to a small slider
+// directly in the DX spot window's own header (same as ft8OpacitySlider above) -
+// the settings overlay no longer has a transparency row at all.
 const dxOpacitySlider = document.getElementById("dxspot-opacity-slider");
-const dxOpacityValueEl = document.getElementById("dxspot-opacity-value");
+const dxOpacityFillEl = document.getElementById("dxspot-opacity-fill");
 const dxSettingsOverlay = document.getElementById("dxcluster-settings-overlay");
 const dxLocalTimeCheckbox = document.getElementById("dxspot-local-time");
 // Panel and pill now remember their OWN position independently (Nutzer-Report 2026-12-07: "ich
@@ -8113,6 +8303,11 @@ const DX_POS_KEY = "open890rc.dxSpotPos";
 const DX_PILL_POS_KEY = "open890rc.dxSpotPillPos";
 const DX_SIZE_KEY = "open890rc.dxSpotSize";
 const DX_ENABLE_KEY = "open890rc.dxSpotEnabled"; // default off (a new feature, unlike Smooth/Max Hold which default on)
+// Remembers this browser's own minimized/open choice across reloads (Nutzer-Report
+// 2026-12-09 -- the init block below used to force dxOpen=true unconditionally whenever
+// DX_ENABLE_KEY was already "1" from a previous session; FT8 had the exact same bug, fixed
+// the same way, until its pill/minimize concept was removed entirely, see ft8ApplyState).
+const DX_OPEN_KEY = "open890rc.dxSpotOpen";
 const DX_OVERLAY_KEY = "open890rc.dxSpotOverlay";
 const DX_AGE_KEY = "open890rc.dxSpotMaxAgeMin";
 const DX_OPACITY_KEY = "open890rc.dxSpotOpacity";
@@ -8180,7 +8375,8 @@ const dxModeChecked = dxBuildCheckGroup(dxModeChecksEl, DX_MODES, (m) => (m === 
 try {
   const v = localStorage.getItem(DX_ENABLE_KEY) === "1";
   if (v) {
-    dxOpen = true;
+    const saved = localStorage.getItem(DX_OPEN_KEY);
+    dxOpen = saved === null ? true : saved === "1"; // default: open the first time ever enabled
   }
 } catch (e) {}
 try {
@@ -8214,7 +8410,7 @@ try {
 let dxOpacityPct = 100;
 try {
   const v = Number(localStorage.getItem(DX_OPACITY_KEY));
-  if (Number.isFinite(v) && v >= 20 && v <= 100) dxOpacityPct = v;
+  if (Number.isFinite(v) && v >= 50 && v <= 100) dxOpacityPct = v;
 } catch (e) {
   // default (100%)
 }
@@ -8243,10 +8439,11 @@ function dxApplyEnabled() {
   const visible = dxEnabled && dxRadioOn;
   dxEl.hidden = !visible;
   dxButton.classList.toggle("active", visible);
-  if (visible && !dxOpen) {
-    dxOpen = true;
-    dxApplyOpen();
-  }
+  // Only refresh the pill/panel hidden flags for whatever dxOpen already is (restored from
+  // DX_OPEN_KEY at load, or set by the user's own pill/min clicks since) -- this used to force
+  // dxOpen=true unconditionally here, which undid a minimized window the moment the radio came
+  // back on/connected (Nutzer-Report 2026-12-09, same root cause as DX_OPEN_KEY's own comment).
+  if (visible) dxApplyOpen();
   if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(visible && dxOverlayCheckbox.checked);
 }
 try {
@@ -8284,7 +8481,7 @@ dxUpdateAgeLabel();
 // its own inline value, there is no cross-panel leakage).
 function dxApplyOpacity(pct) {
   dxPanel.style.setProperty("--ft8-bg-alpha", pct / 100);
-  dxOpacityValueEl.textContent = `${pct}%`;
+  setLevelFill(dxOpacityFillEl, dxOpacitySlider);
 }
 dxOpacitySlider.value = dxOpacityPct;
 dxApplyOpacity(dxOpacityPct);
@@ -8311,14 +8508,23 @@ function dxLoadPos(key) {
   return null;
 }
 function dxApplyOpen() {
+  try {
+    localStorage.setItem(DX_OPEN_KEY, dxOpen ? "1" : "0");
+  } catch (e) {}
   dxPanel.hidden = !dxOpen;
   dxPill.hidden = dxOpen;
   // Each of panel/pill applies its OWN remembered position when it becomes the visible one, so
   // dragging one never overwrites where the other was left (see DX_PILL_POS_KEY's own comment).
-  // Falls back to just re-clamping the current position if this state was never placed before.
+  // Falls back to the pill's RIT/XIT default spot (defaultPillPos, Nutzer-Wunsch 2026-12-09)
+  // the first time it's ever shown, or just re-clamps the current position if even that isn't
+  // available.
   const p = dxLoadPos(dxPosKeyForState());
   if (p) dxPlace(p.x, p.y);
-  else dxClamp();
+  else {
+    const d = !dxOpen ? defaultPillPos(2) : null;
+    if (d) dxPlace(d.x, d.y);
+    else dxClamp();
+  }
 }
 function dxClamp() {
   const wrap = dxEl.parentElement;
@@ -8348,7 +8554,7 @@ function dxDragHandle(el, onClick) {
     // sporadically worked) -- setPointerCapture() below redirects all further pointer events to
     // the head element, which stole the native click from the checkbox underneath whenever the
     // capture won the race against the browser's own click synthesis.
-    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min, .dxspot-head-toggle")) return;
+    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min, .dxspot-head-toggle, .header-opacity-slider")) return;
     down = true;
     moved = false;
     sx = e.clientX;
