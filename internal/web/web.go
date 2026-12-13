@@ -98,6 +98,7 @@ type Controls struct {
 	SetTuner             func(enabled bool) error
 	SetTune              func() error
 	SetMeterMode         func(mode string) error
+	SetCompBarWanted     func(enabled bool) error
 	SetTX                func(transmitting bool) error
 	SetAudioWidth        func(widthHz int) error
 	SetShift             func(hz int) error
@@ -715,6 +716,8 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		err = s.controls.SetTuner(msg.Enabled)
 	case "setMeterMode":
 		err = s.controls.SetMeterMode(msg.Mode)
+	case "setCompBarWanted":
+		err = s.controls.SetCompBarWanted(msg.Enabled)
 	case "setTune":
 		err = s.controls.SetTune()
 	case "setTX":

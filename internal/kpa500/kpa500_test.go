@@ -23,13 +23,22 @@ func TestApplyToken(t *testing.T) {
 	if !a.status.Operate {
 		t.Fatal("want Operate")
 	}
-	a.applyToken("^WS0123 1.50")
+	// SWR field is in tenths, not a pre-formatted decimal (Nutzer-Korrektur 2026-12-13):
+	// raw "015" means 1.5:1. Watts needs no such scaling.
+	a.applyToken("^WS0123 015")
 	if a.status.PowerW != 123 || a.status.SWR != 1.5 {
 		t.Fatalf("got %+v", a.status)
 	}
 	a.applyToken("^FL04")
 	if a.status.Fault != "HI TEMP" {
 		t.Fatalf("got fault %q", a.status.Fault)
+	}
+	// Code 0 is the amp's normal/no-fault status (Nutzer-Report 2026-12-13: "AMP ON" message
+	// stuck forever, since the amp reports code 0 continuously whenever nothing is wrong) --
+	// must clear Fault, not surface "AMP ON" as a persistent alarm.
+	a.applyToken("^FL00")
+	if a.status.Fault != "" {
+		t.Fatalf("fault code 0 must clear Fault, got %q", a.status.Fault)
 	}
 	a.applyToken("^FL")
 	if a.status.Fault != "" {

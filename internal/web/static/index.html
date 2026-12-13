@@ -27,7 +27,7 @@
      github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=1.1.2">
 </head>
 <body>
 <!-- See .top-edge in style.css for what this is and why. -->
@@ -245,18 +245,47 @@
        word. Gap bounds measured live off the text's own getBBox()
        (x=74.14, width=26.72 at this font-size) plus 3px padding each side,
        rounded. -->
-  <svg class="meter-svg alc-meter-svg" viewBox="0 0 350 35">
+  <!-- viewBox shortened from "0 0 350 35" (Nutzer-Wunsch 2026-12-13: "Höhe der Balken für ALC
+       und COMP reduzieren") -- bar fill height 15->13, legend headroom 20->9 (its own
+       font-size bumped up again in style.css after "Text kaum lesbar"), buildSegmentMask's
+       divider rects (-3/height 25 in mask-local space) stay untouched, already generous
+       enough to cover the now-smaller overlay rect below without any change there. -->
+  <svg class="meter-svg alc-meter-svg" viewBox="0 0 350 24">
     <mask id="segMaskAlc"></mask>
-    <g class="meter-legend" transform="translate(0 15)">
-      <line class="alc-ok-line" x1="2" y1="-4.5" x2="71" y2="-4.5" />
-      <line class="alc-ok-line" x1="104" y1="-4.5" x2="173" y2="-4.5" />
+    <g class="meter-legend" transform="translate(0 9)">
+      <line class="alc-ok-line" x1="2" y1="-4" x2="71" y2="-4" />
+      <line class="alc-ok-line" x1="104" y1="-4" x2="173" y2="-4" />
       <text class="alc-ok-label" x="87.5" y="0" text-anchor="middle">ALC</text>
     </g>
-    <g transform="translate(0 20)">
-      <rect x="0" y="0" width="350" height="15" class="meter-bg" />
-      <rect id="alc-meter-low" x="0" y="0" width="0" height="15" class="meter-fill low" />
-      <rect id="alc-meter-high" x="175" y="0" width="0" height="15" class="meter-fill high" />
-      <rect x="0" y="-2" width="350" height="25" fill="black" mask="url(#segMaskAlc)" />
+    <g transform="translate(0 11)">
+      <rect x="0" y="0" width="350" height="13" class="meter-bg" />
+      <rect id="alc-meter-low" x="0" y="0" width="0" height="13" class="meter-fill low" />
+      <rect id="alc-meter-high" x="175" y="0" width="0" height="13" class="meter-fill high" />
+      <rect x="0" y="-1" width="350" height="15" fill="black" mask="url(#segMaskAlc)" />
+    </g>
+  </svg>
+
+  <!-- COMP bar (Nutzer-Wunsch 2026-12-13, "dem Balkenmeter noch eine weitere Anzeige unter
+       ALC hinzufügen, COMP = compression"), same raw 0-70 / low-high split at 35 and the same
+       bar style as ALC above -- but unlike ALC, the TS-890's own meter face has no printed
+       "COMP" row at all (only S/PO/SWR/ALC/IC), so there's no real scale/split point to copy;
+       the low/high split and the "COMP" label (no OK-range line, since none is documented)
+       are placeholders pending a real reference. RM3, see cat.ParseCOMPMeter. The analog
+       needle's own meter-mode-row therefore never offered a "comp" button at all (removed
+       again, Nutzer-Wunsch 2026-12-13: no real needle scale to put it on, unlike this bar) --
+       the backend's wantCompBar/compWantedLocked plumbing (main.go) already fed this bar
+       independently of the needle's own exclusive mode selection, so that part needed no
+       change. -->
+  <svg class="meter-svg comp-meter-svg" viewBox="0 0 350 24">
+    <mask id="segMaskComp"></mask>
+    <g class="meter-legend" transform="translate(0 9)">
+      <text class="alc-ok-label" x="87.5" y="0" text-anchor="middle">COMP</text>
+    </g>
+    <g transform="translate(0 11)">
+      <rect x="0" y="0" width="350" height="13" class="meter-bg" />
+      <rect id="comp-meter-low" x="0" y="0" width="0" height="13" class="meter-fill low" />
+      <rect id="comp-meter-high" x="175" y="0" width="0" height="13" class="meter-fill high" />
+      <rect x="0" y="-1" width="350" height="15" fill="black" mask="url(#segMaskComp)" />
     </g>
   </svg>
   </div>
@@ -910,6 +939,15 @@
             </button>
             <span>VoIP reset</span>
           </div>
+          <!-- Temporary diagnostic tool (Nutzer-Report 2026-12-11: RX stays silent on iPhone
+               after TX held >3s, traffic drops to 0, only a screen touch revives it -- four
+               fix attempts so far did not help, this logs the actual client-side state
+               instead of guessing a fifth time). Shows a plain scrollable text log the user
+               can read/screenshot directly on the phone, no Mac/cable needed. Remove once
+               the root cause is found. -->
+          <button type="button" id="audio-diag-button" class="audio-btn" title="Diagnose-Log (temporär)">
+            <span style="font-size:0.7rem">DIAG</span>
+          </button>
         </div>
         <label id="audio-output-row" hidden data-i18n-title title="Gerät für die Tonausgabe (nur dieser Browser). Auf iPhone/iPad wählt iOS das Gerät selbst, dort wird die Auswahl nicht angezeigt">
           <span data-i18n>Tonausgabe auf:</span>
@@ -1026,11 +1064,26 @@
         <p class="ssl-help">Open890RC - web-based remote for KENWOOD TS890</p>
         <p class="ssl-help">Inspired by Tony Collen (AE0KW, silent key) released under the MIT License.</p>
         <p class="ssl-help"><a href="https://github.com/aneitzel/open890rc" target="_blank" rel="noopener noreferrer" class="ssl-link">https://github.com/aneitzel/open890rc</a></p>
+        <p class="ssl-help" style="margin-bottom:1.7rem">Supporters list / special thanks: <br>Ed Barley (WA6WGS), Guy Zebrick (WD5ACP)</p>
         <p class="ssl-help"><strong>Disclaimer.</strong> Open890RC is an unofficial, independent project. It is not made, endorsed or supported by Kenwood or JVCKENWOOD. Kenwood, TS-890 and all other product names, logos and trademarks belong to their respective owners and are used only to identify the equipment this software works with. Use it at your own risk; no warranty of any kind.</p>
       </div>
     </div>
     <div class="overlay-actions">
       <button type="button" id="audio-overlay-close" class="primary" data-i18n>Schließen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Temporary diagnostic log overlay (Nutzer-Report 2026-12-11, see #audio-diag-button's own
+     comment). Plain readable/screenshot-able text, no Mac/cable needed. Remove once the
+     iPhone RX-after-TX bug is actually found. -->
+<div id="audio-diag-overlay" class="overlay" hidden>
+  <div class="overlay-panel">
+    <h2>Audio Diagnose (temporär)</h2>
+    <pre id="audio-diag-log" style="max-height:60vh;overflow-y:auto;font-size:0.7rem;line-height:1.3;text-align:left;white-space:pre-wrap;background:#000;border:1px solid var(--overlay-border);border-radius:6px;padding:0.5rem;"></pre>
+    <div class="overlay-actions">
+      <button type="button" id="audio-diag-clear">Clear</button>
+      <button type="button" id="audio-diag-close" class="primary">Close</button>
     </div>
   </div>
 </div>
@@ -1369,6 +1422,10 @@
       <span data-i18n>Maximales Alter eines Spots</span> <span class="ctrl-max" id="dxspot-age-value"></span>
       <input type="range" class="slider" id="dxspot-age-slider" min="5" max="60" step="5" value="30">
     </label>
+    <label data-i18n-title title="Grösse der DX-Spot Markierungen im Spektrum">
+      <span data-i18n>Grösse im Spektrum</span> <span class="ctrl-max" id="dxspot-size-value"></span>
+      <input type="range" class="slider" id="dxspot-size-slider" min="50" max="200" step="10" value="100">
+    </label>
     <div class="field-pair check-pair amp-port-pair">
       <label class="overlay-checkbox" title="Die Zeitangaben vom Cluster sind UTC. Wenn aktiv, werden die Einträge auf die lokale Zeit des Browsers umgerechnet angezeigt.">
         <input type="checkbox" id="dxspot-local-time" checked>
@@ -1602,10 +1659,10 @@
   </div>
 </div>
 
-<script src="i18n.js"></script>
-<script src="app.js"></script>
-<script src="audio.js"></script>
-<script src="waterfall.js"></script>
-<script src="bandplan.js"></script>
+<script src="i18n.js?v=1.1.2"></script>
+<script src="app.js?v=1.1.2"></script>
+<script src="audio.js?v=1.1.2"></script>
+<script src="waterfall.js?v=1.1.2"></script>
+<script src="bandplan.js?v=1.1.2"></script>
 </body>
 </html>

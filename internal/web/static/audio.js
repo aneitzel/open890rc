@@ -12,6 +12,46 @@
 // optional RNNoise denoising stage (see ensureRNNoise/pushSamples below) can
 // sit in between, toggled by the "RNnoise" button next to PROC.
 (function () {
+  // Temporary diagnostic log (Nutzer-Report 2026-12-11: RX stays silent on iPhone after TX
+  // held >3s, traffic drops to 0, browser mic indicator gone, only a screen touch revives it
+  // -- four separate fix attempts so far did not resolve it, and this sandbox has no
+  // microphone access to reproduce the TX side at all, so guessing a fifth time isn't a good
+  // use of anyone's time. This writes actual client-side state to a plain on-screen log
+  // (#audio-diag-overlay in index.html, opened via the "DIAG" button in the audio settings'
+  // RX tab) the user can read/screenshot directly on the phone, no Mac/cable needed. Remove
+  // once the root cause is actually found.
+  const AUDIO_DIAG_MAX = 400;
+  const audioDiagLines = [];
+  function diagLog(line) {
+    const d = new Date();
+    const t = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}.${String(d.getMilliseconds()).padStart(3, "0")}`;
+    audioDiagLines.push(`${t} ${line}`);
+    if (audioDiagLines.length > AUDIO_DIAG_MAX) audioDiagLines.shift();
+    if (window.hamrcOnAudioDiag) window.hamrcOnAudioDiag();
+  }
+  window.hamrcGetAudioDiagLog = () => audioDiagLines.join("\n");
+  window.hamrcClearAudioDiagLog = () => {
+    audioDiagLines.length = 0;
+    if (window.hamrcOnAudioDiag) window.hamrcOnAudioDiag();
+  };
+  document.addEventListener("visibilitychange", () => diagLog(`visibilitychange -> hidden=${document.hidden}`));
+  window.addEventListener("pageshow", (e) => diagLog(`pageshow persisted=${e.persisted}`));
+  window.addEventListener("pagehide", (e) => diagLog(`pagehide persisted=${e.persisted}`));
+  // Runs always, but only logs while something is actually worth watching (an active TX, or
+  // within WATCHDOG_TAIL_MS after one ended) -- otherwise idle RX would spam one line every
+  // WATCHDOG_INTERVAL_MS forever. txActiveForDiag/txEndedAtForDiag are set from
+  // hamrcMuteRx/applyMicState below.
+  const WATCHDOG_INTERVAL_MS = 400;
+  const WATCHDOG_TAIL_MS = 8000;
+  let txActiveForDiag = false;
+  let txEndedAtForDiag = 0;
+  setInterval(() => {
+    if (!txActiveForDiag && (!txEndedAtForDiag || performance.now() - txEndedAtForDiag > WATCHDOG_TAIL_MS)) return;
+    diagLog(
+      `watchdog tx=${txActiveForDiag} audioCtx=${audioCtx ? audioCtx.state : "null"} elPaused=${streamAudioEl ? streamAudioEl.paused : "?"} ws=${ws ? ws.readyState : "null"} sinceLastPush=${lastPushTime ? Math.round(performance.now() - lastPushTime) : "n/a"} hidden=${document.hidden}`
+    );
+  }, WATCHDOG_INTERVAL_MS);
+
   const RADIO_SAMPLE_RATE = 16000;
   const OPUS_FRAME_MS = 20;
   // The AF slider controls this directly (stream volume, client-side only
@@ -686,7 +726,11 @@
     workletNode.connect(rxGainNode);
     rxGainNode.connect(dest);
     attachRxToRecording(); // taps workletNode directly, i.e. BEFORE rxGainNode — see its comment
-    armAudioUnlock();
+    // force=true: see armAudioUnlock's own comment -- audioRunning() can lie here too (right
+    // after this same function's own resume()/play() calls above), not just after a post-TX
+    // rebuild specifically, so this is forced unconditionally rather than only from the TX
+    // path that first surfaced the issue.
+    armAudioUnlock(true);
   }
 
   // Without a user gesture the context/element stay blocked (iOS: pending
@@ -715,8 +759,22 @@
       if (audioRunning() || !audioCtx) disarmAudioUnlock();
     });
   }
-  function armAudioUnlock() {
-    if (unlockArmed || audioRunning()) return;
+  // force=true skips the audioRunning() check (Nutzer-Report 2026-12-11: RX stays silent
+  // after a TX hold of 2-3s+ on iPhone, TON still shows active, only fixed by tapping
+  // anywhere in the app -- matches this file's own documented theory above `ensurePlayer`'s
+  // resume()/play() calls: audioRunning() can report "fine" even when iOS's real audio
+  // session routing never actually came back, which is exactly why the automatic post-TX
+  // rebuild in applyMicState below did not help here -- it
+  // reads that same lying state and concludes nothing needs arming, so the next tap the user
+  // makes (which does fix it) was never being listened for in the first place. Forcing arm
+  // after every post-TX rebuild attempt makes that same tap the user already has to make
+  // work automatically, instead of needing a dedicated fix beyond resume()/play() themselves.
+  // onUnlockGesture's own check already disarms again once audio genuinely is running, so a
+  // forced arm is harmless (one extra no-op resume()/play() on the next tap) whenever the
+  // rebuild actually did work. Not verified on real iOS hardware -- this sandbox has no
+  // microphone access to reproduce the TX side of this bug at all.
+  function armAudioUnlock(force = false) {
+    if (unlockArmed || (!force && audioRunning())) return;
     unlockArmed = true;
     for (const ev of UNLOCK_EVENTS) document.addEventListener(ev, onUnlockGesture, true);
   }
@@ -820,6 +878,7 @@
     streamAudioEl.pause();
     streamAudioEl.srcObject = null;
     if ("mediaSession" in navigator) navigator.mediaSession.playbackState = "none";
+    stopRxDither(); // defined below -- harmless if it was never running
     return wasActive;
   }
 
@@ -861,10 +920,16 @@
     ws = new WebSocket(`${wsProto()}://${location.host}/audio-ws?codec=pcm`);
     ws.binaryType = "arraybuffer";
 
-    ws.onclose = () => {
+    diagLog("pcm ws: connecting");
+    ws.onopen = () => diagLog("pcm ws: open");
+    ws.onclose = (e) => {
+      diagLog(`pcm ws: close code=${e.code} reason="${e.reason}" wasClean=${e.wasClean}`);
       if (activeMode === "pcm") stop();
     };
-    ws.onerror = () => ws.close();
+    ws.onerror = () => {
+      diagLog("pcm ws: error");
+      ws.close();
+    };
     ws.onmessage = (event) => {
       window.hamrcReportTraffic(event.data.byteLength, "audio");
       pushSamples(decodePCM16LE(new Uint8Array(event.data)), RADIO_SAMPLE_RATE);
@@ -926,10 +991,16 @@
     ws = new WebSocket(`${wsProto()}://${location.host}/audio-ws?codec=opus`);
     ws.binaryType = "arraybuffer";
 
-    ws.onclose = () => {
+    diagLog("opus ws: connecting");
+    ws.onopen = () => diagLog("opus ws: open");
+    ws.onclose = (e) => {
+      diagLog(`opus ws: close code=${e.code} reason="${e.reason}" wasClean=${e.wasClean}`);
       if (activeMode === "opus") stop();
     };
-    ws.onerror = () => ws.close();
+    ws.onerror = () => {
+      diagLog("opus ws: error");
+      ws.close();
+    };
     ws.onmessage = (event) => {
       window.hamrcReportTraffic(event.data.byteLength, "audio");
       opusDecodeStartTimes.push(performance.now());
@@ -985,6 +1056,30 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && audioShouldBeRunning && !activeMode) startSelected(true);
   });
+
+  // Periodic safety net for the same situation, NOT gated on a visibilitychange event firing
+  // at all (Nutzer-Report 2026-12-11/2026-12-13: on iPhone, RX stays dead after a TX hold of
+  // 3s+, mic indicator and traffic both gone, until a screen touch -- diagnostic log
+  // (window.hamrcGetAudioDiagLog, see diagLog above) from a real device showed the actual
+  // /audio-ws connection closing with code 1005 ("no status received", an abnormal/silent
+  // drop), but with NO visibilitychange event anywhere near it -- document.hidden apparently
+  // never actually flips during whatever iOS does here, so the handler right above this
+  // comment never even runs, and nothing else in this file retries a dropped /audio-ws on its
+  // own. This polls independently of any DOM event and would have caught that exact case.
+  // Previous four attempts around this report (see applyMicState/armAudioUnlock/RX dither
+  // above) all targeted audio-routing/gesture theories; this instead targets the concretely
+  // observed symptom (the connection is just dead and nothing reconnects it) regardless of
+  // why iOS dropped it. Not yet confirmed to fix the report -- this sandbox still has no
+  // microphone access to reproduce the TX side, though this specific mechanism no longer
+  // depends on that to matter, since a plain idle drop (no TX involved at all) would trigger
+  // the exact same dead-end today.
+  const AUDIO_WATCHDOG_INTERVAL_MS = 3000;
+  setInterval(() => {
+    if (audioShouldBeRunning && !activeMode) {
+      diagLog("watchdog: audio should be running but isn't -- reconnecting");
+      startSelected(true);
+    }
+  }, AUDIO_WATCHDOG_INTERVAL_MS);
 
   // Changing the codec while audio runs restarts it with the new one.
   codecSelect.addEventListener("change", () => {
@@ -1985,9 +2080,60 @@
   // still draining from the ring buffer would be picked up by the mic and
   // transmitted. Muting drops new RX chunks and flushes what's queued.
   let rxMuted = false;
+  // iPhone report (2026-12-11): after holding TX for 2-3s+, RX stays dead afterwards AND
+  // the browser's own mic indicator disappears AND the kb/s traffic readout drops to 0 —
+  // only a tap anywhere revives it. That is a much bigger symptom than the audio-routing
+  // angle the first two attempts at this (see armAudioUnlock's own comment) went after: the
+  // whole page looks throttled, not just playback.
+  //
+  // Suspected cause: muting (above) makes pushSamples drop every incoming chunk, so once the
+  // worklet's own ring buffer empties it keeps outputting genuine, unbroken digital silence
+  // for the entire TX hold through the real <audio> element (streamAudioEl) -- and this
+  // project already found, independently, in the lock-screen-playback saga (see the
+  // keepAliveAudio/SILENT_WAV history elsewhere in this codebase) that recent iOS versions
+  // specifically detect and penalize a page that's technically "playing" but producing
+  // nothing but silence, revoking whatever background/extended-execution privilege the page
+  // was granted for it. A revoked privilege would plausibly take the mic (a DIFFERENT
+  // privilege, but requested by the same now-apparently-not-legitimate page) and general
+  // responsiveness down with it until the next real user gesture re-grants it -- matching
+  // the exact symptom reported.
+  //
+  // Fix: keep genuinely feeding the worklet while muted, instead of just stopping -- a tiny,
+  // inaudible dither noise (RX_DITHER_AMPLITUDE, far below the 16-bit PCM noise floor anyone
+  // could actually hear or that the mic could meaningfully pick up) at the same 20ms cadence
+  // real RX packets would arrive at, so the stream powering streamAudioEl never sits at
+  // exact, sustained silence during TX. Third attempt at this specific report -- NOT
+  // verified on real iOS hardware, same sandbox limitation as the previous two (no
+  // microphone access here to reproduce the TX side at all).
+  const RX_DITHER_AMPLITUDE = 0.0004;
+  let rxDitherTimer = null;
+  function startRxDither() {
+    if (rxDitherTimer || !audioCtx || !workletNode) return;
+    const samplesPerTick = Math.max(1, Math.round(audioCtx.sampleRate * 0.02)); // 20ms, matches real RX packet cadence
+    rxDitherTimer = setInterval(() => {
+      if (!workletNode) return;
+      const buf = new Float32Array(samplesPerTick);
+      for (let i = 0; i < buf.length; i++) buf[i] = (Math.random() - 0.5) * RX_DITHER_AMPLITUDE;
+      workletNode.port.postMessage(buf, [buf.buffer]);
+    }, 20);
+  }
+  function stopRxDither() {
+    if (rxDitherTimer) {
+      clearInterval(rxDitherTimer);
+      rxDitherTimer = null;
+    }
+  }
   window.hamrcMuteRx = function (on) {
+    diagLog(`muteRx(${on})`);
+    txActiveForDiag = on;
+    if (!on) txEndedAtForDiag = performance.now();
     rxMuted = on;
-    if (on && workletNode) workletNode.port.postMessage({ flush: true });
+    if (on) {
+      if (workletNode) workletNode.port.postMessage({ flush: true });
+      startRxDither();
+    } else {
+      stopRxDither();
+    }
     // Otherwise the push-gap diagnostic (pushSamples above) misreports the
     // entire muted (TX) duration as a delivery stall the moment RX resumes —
     // pushSamples returns before touching its own timestamp while muted, so
@@ -2012,37 +2158,36 @@
   let micActive = false;
   let micActiveSince = -1; // -1 = not set; performance.now() is never negative
   let micChain = Promise.resolve();
-  // iPhone report (2026-10-26): a brief TX tap returns RX cleanly, but a
-  // longer press (reported ~2s+) comes back with RX "stuck muted" — only
-  // another TX tap or toggling AUDIO off/on fixes it. The rebuild below
-  // already runs every time either way; audioRunning() (see armAudioUnlock's
-  // own comment) only checks audioCtx.state/streamAudioEl.paused, which iOS
-  // can keep reporting as fine even though the audio session's routing
-  // didn't actually come back after a longer recording — so armAudioUnlock's
-  // retry-on-next-gesture never arms, because it thinks the rebuild already
-  // worked. The two known manual fixes don't do anything special, they just
-  // repeat the SAME rebuild a bit later, by which point iOS has had more
-  // time to settle. Automate exactly that for a hold long enough to
-  // plausibly trigger it. Not live-verified on real iOS hardware — this
-  // environment has no microphone access.
-  const RX_REBUILD_RETRY_HOLD_MS = 1200; // below the ~2s the report named, for margin
-  const RX_REBUILD_RETRY_DELAY_MS = 1200; // not measured against a real device
-  function scheduleExtraRxRebuildIfNeeded(heldMs, mode) {
-    if (heldMs < RX_REBUILD_RETRY_HOLD_MS) return;
-    setTimeout(() => {
-      // Skip if anything has moved on since: a new TX, or AUDIO/codec changed.
-      if (micWanted || micActive || activeMode !== mode) return;
-      if (mode === "pcm") startPCM();
-      else if (mode === "opus") startOpus();
-    }, RX_REBUILD_RETRY_DELAY_MS);
-  }
+  // iPhone report (2026-10-26, STILL reproducing 2026-12-11 despite three separate fix
+  // attempts around this function -- see armAudioUnlock's own comment and the RX dither in
+  // hamrcMuteRx above, both left in place but neither resolved it either): a brief TX tap
+  // returns RX cleanly, but a longer press (reported ~2s+) comes back with RX "stuck muted",
+  // the browser's own mic indicator gone, and the traffic readout at 0 -- only a tap
+  // anywhere revives it.
+  //
+  // Nutzer-Hinweis 2026-12-11: could this be the rebuild AFTER TX itself, not something
+  // during TX? This function (added 2026-10-26, itself never verified on real hardware) ran
+  // a SECOND, completely gesture-less startPCM/startOpus rebuild 1.2s after the first one,
+  // specifically once TX had been held >=1.2s -- 1.2s hold threshold + 1.2s delay lines up
+  // suspiciously well with the reported "2-3s" window. It was meant to help by repeating the
+  // same rebuild once more after iOS had more time to settle, on the theory that the delay
+  // itself was the missing ingredient -- but a setTimeout callback has zero gesture
+  // association at all (unlike the TX-release handler the FIRST rebuild runs closer to), so
+  // if closing/reopening the AudioContext/<audio> element outside gesture context is itself
+  // what corrupts things on iOS, this was firing exactly that a second time, unprompted,
+  // for every TX hold long enough to match the report. Removed entirely to test that theory
+  // rather than adding a fourth guess on top. If removing this fixes it, the first rebuild
+  // (still in applyMicState below, tied much more closely to the TX-release gesture) is
+  // fine on its own and this was actively making things worse, not helping.
   async function applyMicState() {
     if (micWanted) {
       if (micActive) return;
+      diagLog("applyMicState: starting mic capture");
       try {
         await startMicStreaming(activeMode === "opus" ? "opus" : "pcm");
         micActive = true;
         micActiveSince = performance.now();
+        diagLog("applyMicState: mic capture active");
       } catch (e) {
         stopMicStreaming(true); // drop a half-built capture so the next press starts clean
         if (micWanted) {
@@ -2057,7 +2202,6 @@
     const wasActive = micActive;
     micActive = false;
     if (!wasActive) return;
-    const heldMs = micActiveSince >= 0 ? performance.now() - micActiveSince : 0;
     micActiveSince = -1;
     window.hamrcMuteRx(false);
     stopMicStreaming();
@@ -2068,9 +2212,10 @@
     // would only disturb a Bluetooth link once more.
     if (micKeepWarm) return;
     const mode = activeMode;
+    diagLog(`applyMicState: rebuilding RX (${mode})`);
     if (mode === "pcm") await startPCM();
     else if (mode === "opus") await startOpus();
-    scheduleExtraRxRebuildIfNeeded(heldMs, mode);
+    diagLog("applyMicState: RX rebuild done");
   }
   // Opens the mic chain ahead of time (keep-warm option). Silent on failure:
   // a permission prompt nobody asked for must not turn into an alert.

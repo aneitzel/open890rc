@@ -33,6 +33,7 @@ type State struct {
 	swrMeter           int
 	alcMeter           int
 	idMeter            int
+	compMeter          int
 	agc                string
 	nr                 int
 	nb1                bool
@@ -430,6 +431,7 @@ type Snapshot struct {
 	SWRMeter             int                   `json:"swrMeter"`
 	ALCMeter             int                   `json:"alcMeter"`
 	IDMeter              int                   `json:"idMeter"`
+	COMPMeter            int                   `json:"compMeter"`
 	AGC                  string                `json:"agc"`
 	NR                   int                   `json:"nr"`
 	NB1                  bool                  `json:"nb1"`
@@ -633,6 +635,14 @@ func (s *State) Update(msg string) bool {
 			return false
 		}
 		s.alcMeter = val
+		return true
+	}
+
+	if val, err := cat.ParseCOMPMeter(msg); err == nil {
+		if s.compMeter == val {
+			return false
+		}
+		s.compMeter = val
 		return true
 	}
 
@@ -1334,6 +1344,7 @@ func (s *State) Snapshot() Snapshot {
 		SWRMeter:             s.swrMeter,
 		ALCMeter:             s.alcMeter,
 		IDMeter:              s.idMeter,
+		COMPMeter:            s.compMeter,
 		AGC:                  s.agc,
 		NR:                   s.nr,
 		NB1:                  s.nb1,

@@ -1123,11 +1123,15 @@
     // elsewhere (the DX spot markers below, at their own lane's y). Doesn't reset fillStyle any
     // more (used to hardcode the corner labels' own blue) -- callers set their own colour for
     // the text right after calling this, since different labels now use different colours.
-    const plate = (text, x, align, textTopY = padY) => {
+    // sizePx defaults to cssPx (the corner labels' own size) -- overridable for callers using
+    // a different font size than that, namely the DX spot markers below with their own
+    // independently adjustable dxPx (Nutzer-Wunsch 2026-12-13), so the backing plate actually
+    // grows/shrinks along with the text drawn on top of it instead of staying fixed.
+    const plate = (text, x, align, textTopY = padY, sizePx = cssPx) => {
       const tw = overlayCtx.measureText(text).width;
-      const px = cssPx * 0.35, py = cssPx * 0.15;
+      const px = sizePx * 0.35, py = sizePx * 0.15;
       const left = (align === "left" ? x : align === "right" ? x - tw : x - tw / 2) - px;
-      const w = tw + px * 2, h = cssPx + py * 2;
+      const w = tw + px * 2, h = sizePx + py * 2;
       overlayCtx.fillStyle = "rgba(0, 0, 0, 0.55)";
       overlayCtx.beginPath();
       if (overlayCtx.roundRect) overlayCtx.roundRect(left, textTopY - py, w, h, h / 2.5);
@@ -1149,8 +1153,13 @@
     // way as the DX spot window's own rows (opacity only, same formula).
     if (dxOverlayActive && dxSpotsActive.length) {
       const nowMs = Date.now();
+      // Own scale factor (Nutzer-Wunsch 2026-12-13), independent of cssPx above -- that one
+      // also sizes the corner frequency labels, which this isn't meant to touch. 1 = the
+      // original fixed size (same as cssPx), set via the "Grösse im Spektrum" slider in the
+      // DX Cluster settings overlay (app.js, window.hamrcSetDXSpotSize).
+      const dxPx = cssPx * dxSpotSizeFactor;
       overlayCtx.textAlign = "center";
-      overlayCtx.font = `500 ${cssPx}px "Helvetica Neue", Arial, system-ui, sans-serif`;
+      overlayCtx.font = `500 ${dxPx}px "Helvetica Neue", Arial, system-ui, sans-serif`;
       // Deduped by exact frequency, newest wins (Nutzer-Wunsch 2026-12-07: "ein neuerer Eintrag
       // für die gleiche Frequenz soll einen älteren überschreiben") -- see
       // dxSpotsInSpanDeduped's own comment (dxSpotsActive can be in any sort order the user
@@ -1163,12 +1172,12 @@
       const placed = dxSpotsInSpanDeduped()
         .map((sp) => {
           const cx = (0.5 + (sp.freqHz - vfoHz) / spanHz) * displayWidthPx;
-          const halfW = overlayCtx.measureText(sp.dxCall).width / 2 + cssPx * 0.3;
+          const halfW = overlayCtx.measureText(sp.dxCall).width / 2 + dxPx * 0.3;
           return { sp, cx, halfW };
         })
         .sort((a, b) => a.cx - b.cx);
       const laneRightEdge = [];
-      const rowHeight = cssPx * 1.3;
+      const rowHeight = dxPx * 1.3;
       for (const m of placed) {
         let lane = 0;
         while (laneRightEdge[lane] !== undefined && m.cx - m.halfW < laneRightEdge[lane]) lane++;
@@ -1181,17 +1190,17 @@
         overlayCtx.strokeStyle = "#5dcaa5";
         overlayCtx.lineWidth = 1.5;
         const y = padY + lane * rowHeight;
-        const textTopY = y + cssPx * 0.9;
+        const textTopY = y + dxPx * 0.9;
         overlayCtx.beginPath();
         overlayCtx.moveTo(cx, y);
-        overlayCtx.lineTo(cx, y + cssPx * 0.8);
+        overlayCtx.lineTo(cx, y + dxPx * 0.8);
         overlayCtx.stroke();
         // Dark backing plate behind the callsign (Nutzer-Report 2026-12-07: "sehen verschwommen
         // aus") -- same plate() the corner frequency labels already use for the same reason,
         // just at this marker's own lane position instead of the fixed corner row. Without it
         // the green text sat directly on the busy, multi-coloured spectrum/waterfall trace
         // underneath, which reads as "blurry" even though the glyphs themselves render crisply.
-        plate(sp.dxCall, cx, "center", textTopY);
+        plate(sp.dxCall, cx, "center", textTopY, dxPx);
         overlayCtx.fillStyle = "#5dcaa5";
         overlayCtx.fillText(sp.dxCall, cx, textTopY);
       }
@@ -1265,6 +1274,20 @@
   let dxSpotsActive = [];
   let dxSpotsMaxAgeMs = 30 * 60000;
   let dxOverlayActive = false;
+  // 1 = the original fixed size; set from the "Grösse im Spektrum" slider in the DX Cluster
+  // settings overlay (Nutzer-Wunsch 2026-12-13), applied as dxPx above. Read directly from
+  // localStorage here too (same key/convention as MIC_GAIN_DEFAULT elsewhere, see its own
+  // comment) rather than relying solely on app.js's hamrcSetDXSpotSize bridge call: app.js
+  // loads BEFORE this file (index.html script order), so its own initial call would otherwise
+  // find window.hamrcSetDXSpotSize not defined yet and silently skip applying a saved value
+  // until the user next touched the slider.
+  let dxSpotSizeFactor = 1;
+  try {
+    const v = Number(localStorage.getItem("open890rc.dxSpotMarkerSizePct"));
+    if (Number.isFinite(v) && v >= 50 && v <= 200) dxSpotSizeFactor = v / 100;
+  } catch (e) {
+    // default (1)
+  }
   window.hamrcSetDXSpots = function (list, maxAgeMs) {
     dxSpotsActive = list || [];
     if (maxAgeMs) dxSpotsMaxAgeMs = maxAgeMs;
@@ -1272,6 +1295,10 @@
   };
   window.hamrcSetDXSpotOverlayActive = function (active) {
     dxOverlayActive = !!active;
+    drawOverlay();
+  };
+  window.hamrcSetDXSpotSize = function (factor) {
+    dxSpotSizeFactor = factor > 0 ? factor : 1;
     drawOverlay();
   };
 

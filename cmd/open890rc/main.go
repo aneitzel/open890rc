@@ -139,9 +139,17 @@ func readServerTempC() (float64, bool) {
 // after "RM<P1>1" (P2 = 1 read; "RM<P1>0" = do not read, per the Kenwood
 // reference, and all meters are reset to "do not read" at power-on); to save
 // traffic that is only switched on while somebody looks at it.
+//
+// wantCompBar is a SEPARATE, independent want for RM3 (the desktop
+// bars-view's own COMP bar, Nutzer-Wunsch 2026-12-13): unlike ALC/ID there is
+// no needle mode for it any more (removed, same day -- the TS-890's meter
+// face has no printed COMP row to put a needle on, see index.html's own
+// comment on .comp-meter-svg), so this is the bar's only source and a plain
+// bool is enough, no OR-with-the-needle's-choice needed.
 var (
 	wantMeterMu sync.Mutex
 	wantMeter   string
+	wantCompBar bool
 )
 
 func meterCode(mode string) string {
@@ -190,7 +198,7 @@ func swrFromRaw(raw int) float64 {
 // ALC/IC meter readings, the busy/squelch-break flag, and the 5s keepalive
 // reply. Everything else that actually changes something (frequency, mode,
 // AGC, TX, ...) counts.
-var autoOffNoisePrefixes = []string{"SM", "RM1", "RM2", "RM4", "BY", "PS"}
+var autoOffNoisePrefixes = []string{"SM", "RM1", "RM2", "RM3", "RM4", "BY", "PS"}
 
 func isAutoOffNoise(msg string) bool {
 	for _, p := range autoOffNoisePrefixes {
@@ -2399,6 +2407,9 @@ func main() {
 		if code := meterCode(wantMeter); code != "" {
 			_ = conn.Send("RM" + code + "1")
 		}
+		if wantCompBar {
+			_ = conn.Send("RM31")
+		}
 		wantMeterMu.Unlock()
 		if audioScopeWanted.Load() {
 			_ = conn.Send(cat.EncodeAudioScope(true))
@@ -3334,12 +3345,13 @@ func main() {
 	// state. RF2K-S has a documented call for this (POST /error/reset); the KPA-500 has
 	// one too (kpa500.Amp.ClearFault, already implemented but never wired to a button
 	// until now); the SPE Expert has no equivalent in this codebase.
+	// RF2K-S only (Nutzer-Korrektur 2026-12-13, "PA reset ist keine Funktion der SPE oder
+	// KPA500") -- kpa500.Amp.ClearFault exists but isn't a real equivalent of RF2K-S's
+	// documented POST /error/reset for this button's purpose, so it's not dispatched here any
+	// more; the button itself is now RF2K-S-only too, see applyAmpState in app.js.
 	ampResetError := func() error {
 		if c, err := currentRF2K(); err == nil {
 			return c.ResetError()
-		}
-		if _, err := currentKPA500(); err == nil {
-			return kpa500Do((*kpa500.Amp).ClearFault)()
 		}
 		return fmt.Errorf("not supported for this PA")
 	}
@@ -4386,6 +4398,22 @@ func main() {
 				return conn.Send("RM" + code + "1")
 			}
 			return nil
+		},
+		SetCompBarWanted: func(enabled bool) error {
+			wantMeterMu.Lock()
+			defer wantMeterMu.Unlock()
+			if wantCompBar == enabled {
+				return nil
+			}
+			wantCompBar = enabled
+			conn := rm.current()
+			if conn == nil {
+				return nil // sent after the next connect
+			}
+			if enabled {
+				return conn.Send("RM31")
+			}
+			return conn.Send("RM30")
 		},
 		SetTune: func() error {
 			// The PA has its own tuner (PA TUNE); only a running internal

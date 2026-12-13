@@ -52,9 +52,13 @@ type Status struct {
 }
 
 // Fault code table from n1kdo/KPA500-remote's kpa500.py fault_texts; codes
-// not listed there (the gaps 1/3/5/7/10) have no known text.
+// not listed there (the gaps 1/3/5/7/10) have no known text. Code 0 ("AMP ON" in that
+// source) is the amp's normal/no-fault status, not an actual fault -- deliberately left
+// out of this table (Nutzer-Report 2026-12-13: "AMP ON" message stuck forever on screen,
+// since the amp reports code 0 continuously whenever nothing is wrong) and handled
+// explicitly as Fault = "" in applyToken below instead of being surfaced as a persistent
+// alarm.
 var faultTexts = map[int]string{
-	0:  "AMP ON",
 	2:  "HI CURR",
 	4:  "HI TEMP",
 	6:  "PWRIN HI",
@@ -263,21 +267,25 @@ func (a *Amp) applyToken(tok string) {
 	case "OS":
 		a.status.Operate = data == "1"
 	case "WS":
-		// "<watts> <swr>", space-separated, leading zeros stripped by the amp.
+		// "<watts> <swr>", space-separated, leading zeros stripped by the amp. Watts is a
+		// plain 0-999 integer, no scaling needed -- but SWR is in tenths (Nutzer-Korrektur
+		// 2026-12-13: raw "15" means 1.5:1, not literally 15:1), unlike watts.
 		fields := strings.Fields(data)
 		if len(fields) == 2 {
 			if w, err := strconv.ParseFloat(fields[0], 64); err == nil {
 				a.status.PowerW = w
 			}
 			if s, err := strconv.ParseFloat(fields[1], 64); err == nil {
-				a.status.SWR = s
+				a.status.SWR = s / 10
 			}
 		}
 	case "FL":
 		if data == "" {
 			a.status.Fault = ""
 		} else if n, err := strconv.Atoi(data); err == nil {
-			if text, ok := faultTexts[n]; ok {
+			if n == 0 {
+				a.status.Fault = "" // normal/no-fault status, not an actual fault -- see faultTexts' own comment
+			} else if text, ok := faultTexts[n]; ok {
 				a.status.Fault = text
 			} else {
 				a.status.Fault = fmt.Sprintf("FLT %02d", n)

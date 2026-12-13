@@ -987,7 +987,8 @@ main {
    after .meter-svg above (same display:block vs display:none tie-break
    .meter-analog relies on, same reason) — found live, a first version placed
    this before .meter-svg and the bar stayed visible on phone regardless. */
-.alc-meter-svg {
+.alc-meter-svg,
+.comp-meter-svg {
   display: none;
 }
 /* PWR/SWR meter-mode buttons (desktop only, see the min-width block): dark
@@ -1571,9 +1572,10 @@ main {
   max-width: 100%;
   padding: 0.35rem 0.9rem;
   box-sizing: border-box;
-  /* Centered on the border between the S meter and the SWR meter (both are
-     35px high, stacked), i.e. in the middle of the two. */
-  top: 35px;
+  /* Centered on the border below the SWR meter (both it and the S meter above it are 35px
+     high, stacked, so 70px is the bottom of the pair) -- Nutzer-Wunsch 2026-12-13: moved down
+     from the border BETWEEN the two meters (used to be 35px here) to below both. */
+  top: 70px;
   transform: translate(-50%, -50%);
   display: flex;
   align-items: center;
@@ -2010,6 +2012,11 @@ main {
 
 .field-pair { display: flex; gap: 0.5rem; }
 .field-pair label { flex: 1; min-width: 0; }
+/* DX cluster port is only ever 4-5 digits (Nutzer-Wunsch 2026-12-13) -- narrower than the
+   default 50/50 split, leaving the extra room to the hostname field next to it instead. */
+.field-pair label:has(#dx-port) {
+  flex: 0 0 5rem;
+}
 .field-pair input { width: 100%; min-width: 0; box-sizing: border-box; padding: 0.4rem 0.35rem; font-size: 0.8rem; }
 /* Checkboxes must not be stretched like text inputs (box far away from its text). */
 .field-pair input[type="checkbox"] { width: auto; flex: none; padding: 0; }
@@ -2207,6 +2214,15 @@ main {
 
 /* Same [hidden] trap as elsewhere: .ctrl-row's display:flex would win over it. */
 #pa-row[hidden] { display: none; }
+/* Same [hidden]-vs-author-rule trap as .overlay-panel label[hidden]/.scope-off/.top-edge
+   elsewhere in this file: .btn-group's own "display: flex" always beats the browser's native
+   [hidden] rule, regardless of specificity, since author rules win over user-agent rules
+   outright. Without this, setting .hidden on an individual PA-row button's .btn-group (TUNE/
+   LEVEL/ANT/RESET, applyAmpState in app.js) left it fully visible -- #pa-row[hidden] above
+   only ever covered hiding the WHOLE row at once (Nutzer-Report 2026-12-13: RESET still shown,
+   greyed out, with an SPE PA configured, even after a hard reload confirmed the deployed code
+   itself was already correct). */
+.btn-group[hidden] { display: none; }
 /* phone: the desktop-only extras row stays out of the layout */
 #extras-row { display: none; }
 
@@ -2587,7 +2603,8 @@ main [inert] {
      own margin-top (vertical alignment/spacing) is untouched below. */
   .meter-block.desktop-bars-view .s-meter-svg,
   .meter-block.desktop-bars-view .swr-meter-svg,
-  .meter-block.desktop-bars-view .alc-meter-svg {
+  .meter-block.desktop-bars-view .alc-meter-svg,
+  .meter-block.desktop-bars-view .comp-meter-svg {
     width: 82%;
     max-width: 360px; /* wider window: the bars keep their size instead of stretching (Nutzer-Wunsch 2026-11-09) */
     margin-left: auto;
@@ -2606,10 +2623,27 @@ main [inert] {
     display: block;
     cursor: pointer;
   }
+  /* ALC/COMP shorter than S/SWR (Nutzer-Wunsch 2026-12-13: "Höhe der Balken für ALC und COMP
+     reduzieren" + the whole bars-view must not take up more height than the analog gauge +
+     its mode buttons, ~185px measured live): their own viewBox (index.html) is shorter than
+     S/SWR's (20 instead of 35), but the shared .meter-svg base rule (above, in this file)
+     fixes EVERY bar's CSS height at 35px regardless of its viewBox -- without an explicit
+     override here that 35px would win and just stretch the shorter viewBox back out again
+     (found live, Nutzer-Report 2026-12-13: "Balken sind nicht schmaler" after reload — the
+     deployed viewBox WAS already 20, getBoundingClientRect() still measured 35px). The 20px
+     here matches the viewBox's own 20 exactly, so preserveAspectRatio:none's Y-scale is 1:1,
+     no distortion. */
   .meter-block.desktop-bars-view .alc-meter-svg {
     display: block;
     cursor: pointer;
-    margin-top: 0.6rem;
+    height: 24px; /* matches the viewBox's own 24 (index.html) — up from 20, "Text kaum lesbar" */
+    margin-top: 0.5rem;
+  }
+  .meter-block.desktop-bars-view .comp-meter-svg {
+    display: block;
+    cursor: pointer;
+    height: 24px;
+    margin-top: 0.4rem;
   }
   /* Nutzer-Wunsch 2026-10-26: Zifferngrösse der S-Meter-/SWR-Balken etwas
      grösser — up from the shared (phone + desktop) 9px/16px base in
@@ -2622,6 +2656,17 @@ main [inert] {
   .meter-block.desktop-bars-view .s-meter-svg .leg-text.inf,
   .meter-block.desktop-bars-view .swr-meter-svg .leg-text.inf {
     font-size: 19px;
+  }
+  /* ALC/COMP's own viewBox is still shorter than S/SWR's (see their own comment in
+     index.html) -- the label/OK-line are shrunk to fit it, but not all the way down to the
+     base 13px (Nutzer-Report 2026-12-13, "Text ALC und COMP sind kaum lesbar" at the first,
+     smaller 9px/20px-viewBox attempt). */
+  .meter-block.desktop-bars-view .alc-meter-svg .alc-ok-label,
+  .meter-block.desktop-bars-view .comp-meter-svg .alc-ok-label {
+    font-size: 11px;
+  }
+  .meter-block.desktop-bars-view .alc-meter-svg .alc-ok-line {
+    stroke-width: 1.5px;
   }
   /* .brand-row stays ONE real grid item (unlike .controls below) spanning
      the FULL row width — a first attempt split it into two separate named
@@ -4845,6 +4890,7 @@ main.controls-off #scope-toggle-button.active {
 main.controls-off .meter-analog,
 main.controls-off .swr-meter-svg,
 main.controls-off .alc-meter-svg,
+main.controls-off .comp-meter-svg,
 main.controls-off .s-meter-svg {
   opacity: 0.4;
   filter: grayscale(0.5);

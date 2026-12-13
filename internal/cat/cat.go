@@ -268,6 +268,10 @@ func ParseALCMeter(msg string) (int, error) { return parseMeter(msg, "RM1") }
 // reading (0-70). Streamed once "RM41" is sent.
 func ParseIDMeter(msg string) (int, error) { return parseMeter(msg, "RM4") }
 
+// ParseCOMPMeter parses an "RM3"-prefixed message into the raw compression
+// reading (0-70). Streamed once "RM31" is sent.
+func ParseCOMPMeter(msg string) (int, error) { return parseMeter(msg, "RM3") }
+
 // ParseRFGain parses an "RG"-prefixed message into its 0-255 value.
 func ParseRFGain(msg string) (int, error) { return parseMeter(msg, "RG") }
 

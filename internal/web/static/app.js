@@ -1032,15 +1032,16 @@ function updateMeter(prefix, val) {
 // bars at once), so applyState only sets the TARGET and a frame loop eases
 // the shown value towards it (exponential, time-based, ~METER_SMOOTH_TAU_MS).
 const METER_SMOOTH_TAU_MS = 25;
-const meterTarget = { s: 0, swr: 0, alc: 0, id: 0 };
-// "alc" smoothed/drawn too (the desktop ALC bar, see updateMeter's own
-// comment) — "id" isn't, it has no bar, only the analog needle reads it.
-const meterShown = { s: 0, swr: 0, alc: 0 };
+const meterTarget = { s: 0, swr: 0, alc: 0, id: 0, comp: 0 };
+// "alc"/"comp" smoothed/drawn too (the desktop ALC/COMP bars, see
+// updateMeter's own comment) — "id" isn't, it has no bar, only the analog
+// needle reads it.
+const meterShown = { s: 0, swr: 0, alc: 0, comp: 0 };
 let meterLastFrame = performance.now();
 function meterFrame(now) {
   const alpha = 1 - Math.exp(-(now - meterLastFrame) / METER_SMOOTH_TAU_MS);
   meterLastFrame = now;
-  for (const key of ["s", "swr", "alc"]) {
+  for (const key of ["s", "swr", "alc", "comp"]) {
     let diff = meterTarget[key] - meterShown[key];
     if (Math.abs(diff) < 0.05) {
       if (diff === 0) continue;
@@ -2068,6 +2069,7 @@ function playShutdownAnimation() {
   meterTarget.swr = 0;
   meterTarget.alc = 0;
   meterTarget.id = 0;
+  meterTarget.comp = 0;
   const rfInput = document.getElementById("rf-slider");
   const sqlInput = document.getElementById("sql-slider");
   const pwrInput = document.getElementById("pwr-slider");
@@ -4582,9 +4584,13 @@ function setDesktopMeterView(view) {
   if (view === "bars") {
     preBarsNeedleMode = analogMeterMode;
     setAnalogMeterMode("alc", false);
-  } else if (preBarsNeedleMode !== null) {
-    setAnalogMeterMode(preBarsNeedleMode);
-    preBarsNeedleMode = null;
+    send({ type: "setCompBarWanted", enabled: true });
+  } else {
+    if (preBarsNeedleMode !== null) {
+      setAnalogMeterMode(preBarsNeedleMode);
+      preBarsNeedleMode = null;
+    }
+    if (desktopMeterView === "bars") send({ type: "setCompBarWanted", enabled: false });
   }
   desktopMeterView = view;
   try {
@@ -4599,6 +4605,7 @@ if (desktopMeterView === "bars") {
   // page loaded straight into bars-view: the stored choice is still the needle's own, remember it
   preBarsNeedleMode = analogMeterMode;
   setAnalogMeterMode("alc", false);
+  send({ type: "setCompBarWanted", enabled: true });
 }
 meterTxToggle.addEventListener("click", (e) => {
   if (!window.matchMedia("(min-width: 800px)").matches) return;
@@ -5090,9 +5097,11 @@ function applyAmpState(state) {
   // internal antennas (see ampCycleAntenna/rf2kCycleAntenna in main.go) — so
   // it's shown for both SPE and RF2K-S, only hidden for the KPA-500 (single
   // TX path, no antenna switching of its own). RESET (Nutzer-Wunsch
-  // 2026-12-10, ampResetError in main.go) clears a latched PA fault — shown
-  // for RF2K-S (POST /error/reset) and the KPA-500 (ClearFault), hidden for
-  // the SPE Expert, which has no equivalent implemented here.
+  // 2026-12-10, ampResetError in main.go) clears a latched PA fault via
+  // RF2K-S's documented POST /error/reset — RF2K-S ONLY (Nutzer-Korrektur
+  // 2026-12-13: "PA reset ist keine Funktion der SPE oder KPA500" — the
+  // KPA-500's ClearFault isn't actually the same thing this button is for,
+  // and the SPE Expert has no equivalent implemented here at all).
   //
   // PA (power on/off) stays VISIBLE for every backend, including RF2K-S
   // (Nutzer-Wunsch 2026-12-10: "Wenn die RF2K-S PA nicht remote
@@ -5113,7 +5122,7 @@ function applyAmpState(state) {
   const speOnly = present && state.ampBackend === "spe";
   const tuneSupported = present && state.ampBackend !== "kpa500";
   const antSupported = present && state.ampBackend !== "kpa500";
-  const resetSupported = present && state.ampBackend !== "spe";
+  const resetSupported = present && state.ampBackend === "rf2k";
   const powerToggleSupported = present && state.ampBackend !== "rf2k";
   paLevelButton.closest(".btn-group").hidden = !speOnly;
   paTuneButton.closest(".btn-group").hidden = !tuneSupported;
@@ -5629,6 +5638,30 @@ connectDisconnectButton.addEventListener("click", () => {
 document.getElementById("reset-rx-audio-button").addEventListener("click", () => {
   send({ type: "resetRxAudio" });
   if (window.hamrcRestartRxAudio) window.hamrcRestartRxAudio();
+});
+
+// Temporary diagnostic log overlay (Nutzer-Report 2026-12-11, see audio.js's own diagLog
+// comment for why this exists) -- plain scrollable text the user can read/screenshot
+// directly on the phone. Re-renders live while open (hamrcOnAudioDiag), stops re-rendering
+// (but keeps logging) once closed, so a long-open panel isn't constantly reflowing. Remove
+// this whole block once the root cause is found.
+const audioDiagOverlay = document.getElementById("audio-diag-overlay");
+const audioDiagLogEl = document.getElementById("audio-diag-log");
+function renderAudioDiagLog() {
+  if (audioDiagOverlay.hidden || !window.hamrcGetAudioDiagLog) return;
+  audioDiagLogEl.textContent = window.hamrcGetAudioDiagLog();
+  audioDiagLogEl.scrollTop = audioDiagLogEl.scrollHeight;
+}
+window.hamrcOnAudioDiag = renderAudioDiagLog;
+document.getElementById("audio-diag-button").addEventListener("click", () => {
+  audioDiagOverlay.hidden = false;
+  renderAudioDiagLog();
+});
+document.getElementById("audio-diag-close").addEventListener("click", () => {
+  audioDiagOverlay.hidden = true;
+});
+document.getElementById("audio-diag-clear").addEventListener("click", () => {
+  if (window.hamrcClearAudioDiagLog) window.hamrcClearAudioDiagLog();
 });
 
 // Recording (2026-10-12 user request): RX always, this browser's own TX
@@ -6246,6 +6279,7 @@ window.matchMedia("(min-width: 800px)").addEventListener("change", (e) => {
   if (e.matches) setAnalogMode(false);
 });
 
+const scopeTitleTextEl = document.querySelector(".scope-title-text");
 function setScopeControlsAvailable(available) {
   if (available) setAnalogMode(false);
   freqKeypad.hidden = available || analogOn;
@@ -6254,7 +6288,20 @@ function setScopeControlsAvailable(available) {
     kpEntry = "";
     kpRender();
   }
-  for (const el of document.querySelectorAll("#scope-span-select, #scope-color-select, .scope-level-slider")) {
+  // Desktop (Nutzer-Wunsch 2026-12-13): the title describes whatever's actually shown in that
+  // area, not a disabled function -- so it's deliberately NOT in the dimmed-controls list
+  // below, unlike when it still read "SPECTRUM SCOPE" there.
+  scopeTitleTextEl.textContent = available ? "SPECTRUM SCOPE" : "KEYPAD";
+  // Everything right of SPEC that only means something while the spectrum is actually
+  // running (Nutzer-Wunsch 2026-12-13: "alle Funktionen rechts von SPEC ... sollen ausgegraut
+  // sein") -- used to be just the span/colour selects and the level slider, missing the rate
+  // button, Auto/Max Hold/Smooth checkboxes, the IARU toggle, and the plain grid-info text.
+  // .scope-auto-label covers Auto/Max Hold/Smooth (all three share that class); .scope-
+  // smooth-group covers both Smooth's own label AND the IARU button's wrapper (also shares
+  // that class, a pre-existing/unrelated naming overlap, harmless here).
+  for (const el of document.querySelectorAll(
+    "#scope-span-select, #scope-color-select, .scope-level-slider, .btn-group:has(#scope-rate-button), .scope-auto-label, .scope-smooth-group, #scope-grid-info"
+  )) {
     el.inert = !available;
     el.classList.toggle("scope-off", !available);
   }
@@ -6972,12 +7019,14 @@ function applyState(state) {
     meterTarget.swr = 0;
     meterTarget.alc = 0;
     meterTarget.id = 0;
+    meterTarget.comp = 0;
   } else {
     const meters = meterValues(state);
     meterTarget.s = Number(meters.s) || 0; // never NaN: it would stick in the smoothing
     meterTarget.swr = Number(meters.swr) || 0;
     meterTarget.alc = Number(state.alcMeter) || 0;
     meterTarget.id = Number(state.idMeter) || 0;
+    meterTarget.comp = Number(state.compMeter) || 0;
   }
 
   agcCycle.setCurrent(state.agc);
@@ -7134,6 +7183,7 @@ function applyState(state) {
 buildSegmentMask("segMask");
 buildSegmentMask("segMaskSwr");
 buildSegmentMask("segMaskAlc");
+buildSegmentMask("segMaskComp");
 for (const btn of document.querySelectorAll(".meter-mode-btn")) {
   btn.classList.toggle("active", btn.dataset.mode === analogMeterMode);
   btn.addEventListener("click", () => setAnalogMeterMode(btn.dataset.mode));
@@ -8293,6 +8343,8 @@ const dxCallFilter = document.getElementById("dxspot-call-filter");
 const dxOverlayCheckbox = document.getElementById("dxspot-overlay-checkbox");
 const dxAgeSlider = document.getElementById("dxspot-age-slider");
 const dxAgeValueEl = document.getElementById("dxspot-age-value");
+const dxSizeSlider = document.getElementById("dxspot-size-slider");
+const dxSizeValueEl = document.getElementById("dxspot-size-value");
 // 2026-12-09: moved from its own row in the DX settings overlay to a small slider
 // directly in the DX spot window's own header (same as ft8OpacitySlider above) -
 // the settings overlay no longer has a transparency row at all.
@@ -8319,6 +8371,7 @@ const DX_ENABLE_KEY = "open890rc.dxSpotEnabled"; // default off (a new feature, 
 const DX_OPEN_KEY = "open890rc.dxSpotOpen";
 const DX_OVERLAY_KEY = "open890rc.dxSpotOverlay";
 const DX_AGE_KEY = "open890rc.dxSpotMaxAgeMin";
+const DX_MARKER_SIZE_KEY = "open890rc.dxSpotMarkerSizePct"; // 100 = original fixed size
 const DX_OPACITY_KEY = "open890rc.dxSpotOpacity";
 const DX_BAND_FILTER_KEY = "open890rc.dxSpotBands";
 const DX_CONTINENT_FILTER_KEY = "open890rc.dxSpotContinents";
@@ -8416,6 +8469,10 @@ try {
   const v = Number(localStorage.getItem(DX_AGE_KEY));
   if (Number.isFinite(v) && v >= 5 && v <= 60) dxAgeSlider.value = v;
 } catch (e) {}
+try {
+  const v = Number(localStorage.getItem(DX_MARKER_SIZE_KEY));
+  if (Number.isFinite(v) && v >= 50 && v <= 200) dxSizeSlider.value = v;
+} catch (e) {}
 let dxOpacityPct = 100;
 try {
   const v = Number(localStorage.getItem(DX_OPACITY_KEY));
@@ -8483,6 +8540,23 @@ dxAgeSlider.addEventListener("input", () => {
   dxRender();
 });
 dxUpdateAgeLabel();
+
+// Spectrum marker size (Nutzer-Wunsch 2026-12-13), purely cosmetic/local -- see
+// window.hamrcSetDXSpotSize in waterfall.js for the actual drawing-side scale factor.
+function dxUpdateSizeLabel() {
+  dxSizeValueEl.textContent = `${dxSizeSlider.value}%`;
+}
+dxSizeSlider.addEventListener("input", () => {
+  dxUpdateSizeLabel();
+  try {
+    localStorage.setItem(DX_MARKER_SIZE_KEY, dxSizeSlider.value);
+  } catch (e) {}
+  if (window.hamrcSetDXSpotSize) window.hamrcSetDXSpotSize(Number(dxSizeSlider.value) / 100);
+});
+dxUpdateSizeLabel();
+// No initial window.hamrcSetDXSpotSize(...) call here on purpose -- waterfall.js loads AFTER
+// this file (index.html script order) and reads its own saved default straight from
+// localStorage instead, same convention as MIC_GAIN_DEFAULT elsewhere (see its own comment).
 
 // Same "drive the panel background's own alpha, not the element's CSS opacity" approach as
 // ft8ApplyOpacity above (see its own comment for why) -- .dxspot-panel's background rule
@@ -8943,7 +9017,20 @@ function dxRender() {
     row.title = `${sp.dxCall} ${dxFormatFreq(sp.freqHz)} kHz - klicken zum Abstimmen`;
     dxLogEl.appendChild(row);
   }
-  if (window.hamrcSetDXSpots) window.hamrcSetDXSpots(visible, maxAgeMs);
+  // The list above intentionally keeps every individual report (a log, duplicates and all, is
+  // useful there) -- but the spectrum overlay should show one marker per spot, not one per
+  // report (Nutzer-Wunsch 2026-12-13: "wenn der gleiche DXspot erneut gemeldet wird, egal von
+  // wem und mit welcher Notiz, ersetzt die neue Message die bereits bestehende"). Identity is
+  // (dxCall, freqHz) regardless of spotter/comment; the newest report (by sp.t, not by
+  // whatever order "visible" happens to be in -- the table may be sorted by a different
+  // column) wins and is what the marker shows.
+  const dxMarkerByKey = new Map();
+  for (const sp of visible) {
+    const key = `${sp.dxCall}|${sp.freqHz}`;
+    const existing = dxMarkerByKey.get(key);
+    if (!existing || sp.t > existing.t) dxMarkerByKey.set(key, sp);
+  }
+  if (window.hamrcSetDXSpots) window.hamrcSetDXSpots([...dxMarkerByKey.values()], maxAgeMs);
   for (const h of document.querySelectorAll("#dxspot-cols .sortable")) {
     const on = h.dataset.col === dxSort.col;
     h.classList.toggle("sorted", on);
@@ -9625,13 +9712,17 @@ function revealMain(force) {
   });
 setTimeout(() => revealMain(true), 2500);
 
-// Desktop bar meters (S / SWR / ALC): when the meter column gets narrower than
-// the bars' 350-unit viewBox, the default "meet" scaling shrank the bars in
-// height as well. On desktop the bars stretch/compress horizontally only
-// (preserveAspectRatio none), the 35px height stays (Nutzer-Wunsch 2026-11-08).
-// Phone keeps the default scaling.
+// Desktop bar meters (S / SWR / ALC / COMP): when the meter column gets
+// narrower than the bars' 350-unit viewBox, the default "meet" scaling
+// shrank the bars in height as well. On desktop the bars stretch/compress
+// horizontally only (preserveAspectRatio none), the viewBox's own height
+// (in px) stays (Nutzer-Wunsch 2026-11-08). ALC/COMP have their own shorter
+// viewBox (index.html, Nutzer-Wunsch 2026-12-13: "Höhe der Balken für ALC
+// und COMP reduzieren") -- "none" still just means "stretch X only, leave
+// Y alone", so a shorter viewBox height there renders shorter without any
+// extra CSS height override or letterboxing. Phone keeps the default scaling.
 (() => {
-  const bars = document.querySelectorAll(".s-meter-svg, .swr-meter-svg, .alc-meter-svg");
+  const bars = document.querySelectorAll(".s-meter-svg, .swr-meter-svg, .alc-meter-svg, .comp-meter-svg");
   const q = window.matchMedia("(min-width: 800px)");
   const apply = () => {
     for (const b of bars) b.setAttribute("preserveAspectRatio", q.matches ? "none" : "xMidYMid meet");
