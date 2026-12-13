@@ -3,22 +3,22 @@
 Web remote control for the Kenwood TS-890S. One Go program (a single binary, the
 web interface is built in) talks to the transceiver over the LAN (KNS) and gives
 every browser in the network the full control. The TS-890 can be switched off and
-woken up again remotely with a Wake-on-LAN magic packet.
+woken up again remotely using Wake-on-LAN magic packet.
 
 Go is a language optimized for high performance, networking and scaling. It runs
-happily on a Raspberry Pi next to the radio or your shack PC (Mac, Linux, Windows).
+happily on a Raspberry Pi next to the radio or simply use your shack PC (Mac, Linux, Windows).
 
 Open890RC expands the TS-890 with new features like AI based noise cancellation and seamless
-integration of an SPE amplifier (more to come). A lot of hams reported problems getting ARCP890
-to work over the internet, since it needs both KNS ports (60000 and 60001) forwarded. Open890RC
-solves that limitation: **only one port needs to be open, the web server itself** (TCP, default
-8080, changeable via `-web`). Browser ↔ server runs entirely over this one HTTPS port (including
-the WebSockets for control, RX/TX audio, and the waterfall).
+integration of an amplifier (SPE Expter, RF2KS, KPA500)). A lot of hams reported problems getting
+Kenwoods ARCP890 to work over the internet, since it needs both KNS ports (60000 and 60001) forwarded.
+Open890RC solves that limitation: **only one port needs to be open, the web server itself** (TCP, default
+8080, changeable). Browser ↔ server runs entirely over this one HTTPS port (including the WebSockets
+for control, RX/TX audio, and waterfall).
 
 ![How Open890RC fits together: TS-890S, computer running the web server, browsers on laptop and phone](docs/overview.svg)
 
-We recommend connecting the TS-890 to the Pi/PC running the Open890RC server with
-a cable. This ensures the fastest UDP/VoIP audio and reliable Wake-on-LAN.
+We recommend connecting the TS-890 to the Pi/PC running the Open890RC server with a cable.
+This ensures the fastest UDP/VoIP audio and reliable Wake-on-LAN.
 
 ![Open890RC in the browser](docs/browser.png)<br>
 <sub>Desktop browser on PC</sub>
@@ -46,8 +46,8 @@ Examples for Server Settings & Browser config:
 - Remote TS-890 power on/off (via Wake-on-LAN)
 - **No client software required, your station inside a webbrowser**
 - **Multiclient (optional share station with friends/club)** Several users at same time!
-- **User Chat** Station users can chat together
-- Granular users rights for TX, PA & Admin (ideal for new radio amateurs who dont own proper trx/antenna yet)
+- **Integrated User Chat** Station users can chat together while connected
+- Granular users rights for TX, PA & Admin (ideal for new radio amateurs or SWLs who dont own proper trx/antenna)
 - Frequency (digit wheel, direct entry, click/drag on the waterfall), mode, bands, VFO A/B
 - AGC, ATT, preamp, antenna, NR, NB1/NB2 with their settings, beat canceller, RX/TX equalizer,
   speech processor, antenna tuner
@@ -55,9 +55,10 @@ Examples for Server Settings & Browser config:
 - Audio filters: width/shift, hi/lo cut, APF (CW), live graph of the passband
 - S meter, power, SWR and ALC, as bars or as an analog needle instrument
 - Band scope: spectrum and waterfall with max hold, smoothing and level controls
-- RX audio in the browser (raw PCM or Opus), TX audio from the browser microphone
-- Interface languages: **English, German, Italian, Spanish** (chosen per client browser)
+- RX audio in the browser (raw PCM or Opus codec), TX audio from the browser microphone
+- Interface languages: **English, German, Italian, Spanish, French, Dutch**
 - Optional SPE Expert 1.5K amplifier control over a serial port (on/off, tune, standby/operate, power level, Antenna port)
+- RF2K-S, KPA500 integration is experimental   
 
 ## Download latest  
 
@@ -150,7 +151,7 @@ internet, and use at least a strong password.
 ## Run as a service on the Raspberry Pi
 
 So Open890RC starts automatically on every boot and restarts itself if it
-ever crashes:
+ever crashes (instructions below assumes your pi is named pi):
 
 1. Create the target folder and copy the binary into it (adjust the source
    path to wherever you downloaded/unzipped it):
@@ -207,12 +208,6 @@ Credentials via options/environment variables are not needed; after setup in
 the browser the service stores them itself in `open890rc-config.json`. If
 you still want to set them via variables, add an `EnvironmentFile=` line to
 the `[Service]` section above.
-
-(If you build from source, the `deploy/` folder in the repository has this
-same unit file and an `install_service_pi.sh` script that does the copy and
-`systemctl enable --now` for you — that folder is not part of the release
-downloads, which only contain the binary, so the manual steps above are for
-everyone else.)
 
 ## Building
 
