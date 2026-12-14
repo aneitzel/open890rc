@@ -27,7 +27,7 @@
      github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css?v=1.1.2">
+<link rel="stylesheet" href="style.css?v=1.1.2-4">
 </head>
 <body>
 <!-- See .top-edge in style.css for what this is and why. -->
@@ -249,10 +249,12 @@
        und COMP reduzieren") -- bar fill height 15->13, legend headroom 20->9 (its own
        font-size bumped up again in style.css after "Text kaum lesbar"), buildSegmentMask's
        divider rects (-3/height 25 in mask-local space) stay untouched, already generous
-       enough to cover the now-smaller overlay rect below without any change there. -->
+       enough to cover the now-smaller overlay rect below without any change there. Legend
+       group translate nudged 9->8 (Nutzer-Wunsch 2026-12-14: "ALC und COMP Beschriftung ganz
+       leicht höher setzen") -- the bar group below is untouched, only the label/OK-line move. -->
   <svg class="meter-svg alc-meter-svg" viewBox="0 0 350 24">
     <mask id="segMaskAlc"></mask>
-    <g class="meter-legend" transform="translate(0 9)">
+    <g class="meter-legend" transform="translate(0 8)">
       <line class="alc-ok-line" x1="2" y1="-4" x2="71" y2="-4" />
       <line class="alc-ok-line" x1="104" y1="-4" x2="173" y2="-4" />
       <text class="alc-ok-label" x="87.5" y="0" text-anchor="middle">ALC</text>
@@ -267,19 +269,25 @@
 
   <!-- COMP bar (Nutzer-Wunsch 2026-12-13, "dem Balkenmeter noch eine weitere Anzeige unter
        ALC hinzufügen, COMP = compression"), same raw 0-70 / low-high split at 35 and the same
-       bar style as ALC above -- but unlike ALC, the TS-890's own meter face has no printed
-       "COMP" row at all (only S/PO/SWR/ALC/IC), so there's no real scale/split point to copy;
-       the low/high split and the "COMP" label (no OK-range line, since none is documented)
-       are placeholders pending a real reference. RM3, see cat.ParseCOMPMeter. The analog
-       needle's own meter-mode-row therefore never offered a "comp" button at all (removed
-       again, Nutzer-Wunsch 2026-12-13: no real needle scale to put it on, unlike this bar) --
-       the backend's wantCompBar/compWantedLocked plumbing (main.go) already fed this bar
-       independently of the needle's own exclusive mode selection, so that part needed no
-       change. -->
+       bar style as ALC above. RM3, see cat.ParseCOMPMeter. The analog needle's own
+       meter-mode-row therefore never offered a "comp" button at all (removed again,
+       Nutzer-Wunsch 2026-12-13: no real needle scale to put it on, unlike this bar) -- the
+       backend's wantCompBar plumbing (main.go) already fed this bar independently of the
+       needle's own exclusive mode selection, so that part needed no change.
+       "10"/"20dB" tick labels added, and "COMP" moved from centred to left-aligned over the
+       start of the bar (Nutzer-Wunsch 2026-12-14, reference photo of the real TS-890's own
+       COMP row: "COMP" on the left, dashes, "10" then "20dB" over the row) -- "10" sits over
+       the first half of the bar and "20dB" over the second (x=87.5/262.5, the same low/high
+       split centres the fill colour already uses at 175, Nutzer-Korrektur: "im Original aber
+       über der ersten/zweiten Hälfte"). Still no confirmed formula for which RM3 raw value
+       (0-70) these two actually correspond to, so don't trust them as a calibrated scale,
+       only as the general look. -->
   <svg class="meter-svg comp-meter-svg" viewBox="0 0 350 24">
     <mask id="segMaskComp"></mask>
-    <g class="meter-legend" transform="translate(0 9)">
-      <text class="alc-ok-label" x="87.5" y="0" text-anchor="middle">COMP</text>
+    <g class="meter-legend" transform="translate(0 8)">
+      <text class="alc-ok-label" x="2" y="0" text-anchor="start">COMP</text>
+      <text class="leg-text" x="87.5" y="0" text-anchor="middle">10</text>
+      <text class="leg-text" x="262.5" y="0" text-anchor="middle">20 dB</text>
     </g>
     <g transform="translate(0 11)">
       <rect x="0" y="0" width="350" height="13" class="meter-bg" />
@@ -1659,10 +1667,10 @@
   </div>
 </div>
 
-<script src="i18n.js?v=1.1.2"></script>
-<script src="app.js?v=1.1.2"></script>
-<script src="audio.js?v=1.1.2"></script>
-<script src="waterfall.js?v=1.1.2"></script>
-<script src="bandplan.js?v=1.1.2"></script>
+<script src="i18n.js?v=1.1.2-4"></script>
+<script src="app.js?v=1.1.2-4"></script>
+<script src="audio.js?v=1.1.2-4"></script>
+<script src="waterfall.js?v=1.1.2-4"></script>
+<script src="bandplan.js?v=1.1.2-4"></script>
 </body>
 </html>

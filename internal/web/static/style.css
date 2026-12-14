@@ -1572,11 +1572,25 @@ main {
   max-width: 100%;
   padding: 0.35rem 0.9rem;
   box-sizing: border-box;
-  /* Centered on the border below the SWR meter (both it and the S meter above it are 35px
-     high, stacked, so 70px is the bottom of the pair) -- Nutzer-Wunsch 2026-12-13: moved down
-     from the border BETWEEN the two meters (used to be 35px here) to below both. */
-  top: 70px;
+  /* Long connection-error text (e.g. DX Cluster dial failures with an IPv6 address in them,
+     Nutzer-Wunsch 2026-12-14) wraps instead of overflowing the box once it hits max-width. */
+  overflow-wrap: anywhere;
+  /* Mobile: centred over the Kenwood-logo row, which sits right below .meter-block (this
+     element's own positioning context) -- Nutzer-Wunsch 2026-12-14: "über die Kenwood logo
+     zeile legen" (moved down from 70px, the border below the SWR meter, itself a 2026-12-13
+     move down from 35px, the border BETWEEN S and SWR). 92px measured live (meter-block is
+     88px tall on mobile, the logo row's own centre sits ~3.6px below that). */
+  top: 92px;
   transform: translate(-50%, -50%);
+  /* Without this the busy/TX LED (#busy-indicator, a plain static <div> in .brand-row, no
+     z-index of its own) still painted ON TOP of this message where the two overlapped
+     (Nutzer-Report 2026-12-14, screenshot: the green pill showing through "PA Leistungsstufe
+     ..."), confirmed live via elementsFromPoint() -- the Kenwood logo/model text right next
+     to it did NOT have this problem, only the LED did, for a reason not fully tracked down
+     (some grid/stacking-context interaction between .meter-block and .brand-row as sibling
+     grid items of main, not just plain DOM order as assumed earlier). Forcing a z-index here
+     settles it regardless of the exact cause. */
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1584,7 +1598,11 @@ main {
   color: var(--text-dim);
   font-size: 1rem;
   border-radius: 4px;
-  background: rgba(24, 29, 35, 0.94);
+  /* Fully opaque (was rgba(..., 0.94)) -- Nutzer-Report 2026-12-14, mobile: "sind
+     durchsichtig und der Hintergrund scheint durch" once this started sitting over the
+     Kenwood-logo row instead of the plain-dark meter area; no reason for it to be any less
+     opaque on desktop either, where it sits over the same brand-row. */
+  background: rgb(24, 29, 35);
   cursor: default;
 }
 
@@ -2008,6 +2026,14 @@ main {
 .amp-actions .overlay-status {
   min-height: 0;
   margin-bottom: 0;
+  /* A long connection error (e.g. a DNS/dial failure with an IPv6 address in it) otherwise
+     overflowed the overlay panel instead of wrapping -- flex items default to min-width:auto
+     (sized to their content, ignoring the container), and the error text had no explicit
+     break points small enough to wrap inside that (Nutzer-Report 2026-12-14, DX Cluster
+     tab: "passt nicht ins Fenster weil zu lang"). */
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
 }
 
 .field-pair { display: flex; gap: 0.5rem; }
@@ -2329,8 +2355,11 @@ main [inert] {
 }
 
 @keyframes status-blink {
+  /* 0.25 was "fast durchsichtig" (Nutzer-Wunsch 2026-12-14) now that this sits over the
+     busier Kenwood-logo row on mobile instead of the plain-dark meter area -- raised so the
+     dip still reads as a blink, not as the box going see-through. */
   50% {
-    opacity: 0.25;
+    opacity: 0.7;
   }
 }
 
@@ -2667,6 +2696,15 @@ main [inert] {
   }
   .meter-block.desktop-bars-view .alc-meter-svg .alc-ok-line {
     stroke-width: 1.5px;
+  }
+  /* "10"/"20 dB" tick labels on the COMP bar (Nutzer-Wunsch 2026-12-14, off the real TS-890's
+     own COMP row) -- base .leg-text is 9px/white, bumped slightly to match the "COMP"
+     label's 11px next to it, but dimmed off the base's pure white (Nutzer-Wunsch 2026-12-14:
+     "strahlt zu sehr") -- a dim grey instead, same role as a legend/scale label, not meant to
+     draw the eye like the lit "COMP" text or the bar fill itself. */
+  .meter-block.desktop-bars-view .comp-meter-svg .leg-text {
+    font-size: 10px;
+    fill: #bbb; /* #888 was "zu grau" (Nutzer-Wunsch 2026-12-14) */
   }
   /* .brand-row stays ONE real grid item (unlike .controls below) spanning
      the FULL row width — a first attempt split it into two separate named

@@ -6502,6 +6502,7 @@ function statusMessageFor(state) {
   if (state.ampAlarm) return `⚠ PA: ${state.ampAlarm} ⚠`;
   if (state.ampWarning) return `⚠ PA: ${state.ampWarning} ⚠`;
   if (paCmdError) return `⚠ PA: ${paCmdError} ⚠`;
+  if (dxClusterStatusBarError) return `⚠ DX Cluster: ${dxClusterStatusBarError} ⚠`;
   // A TX Message is actually transmitting (op 5, cat.VoiceMsgOpSend) — shown
   // regardless of who/what triggered it (another client's TX MSG button, or
   // the front panel itself: state.voiceMsgChannel is the radio's own PB1
@@ -9101,8 +9102,23 @@ function dxApplyClusterState(data) {
   if (document.activeElement !== dxPortInput) dxPortInput.value = dxClusterPort || "";
   if (document.activeElement !== dxCallsignInput) dxCallsignInput.value = dxClusterCallsign;
   dxAutoInput.checked = dxClusterAuto;
-  if (data.error) setDxStatus(data.error, true);
+  // A later broadcast with error=="" (successful reconnect) must actively clear the old
+  // error text, not just skip setting a new one -- without this `else` the stale error from
+  // a PREVIOUS broadcast stayed on screen even once connected again (Nutzer-Report
+  // 2026-12-14: "DXcluster war längst wieder verbunden aber der Fehler wohl noch zu sehen").
+  if (data.error) {
+    setDxStatus(data.error, true);
+    dxClusterStatusBarError = data.error;
+  } else {
+    setDxStatus(dxClusterConnected ? "verbunden" : "", false);
+    dxClusterStatusBarError = "";
+  }
+  if (lastState) applyState(lastState);
 }
+// Same error text, additionally surfaced in the main status bar (Nutzer-Wunsch 2026-12-14:
+// "ansonsten bekommt man das nicht mit" -- the DX settings window has to be open to see
+// #dx-status otherwise). Cleared the same way the settings-window text is, above.
+let dxClusterStatusBarError = "";
 dxConnectButton.addEventListener("click", () => {
   if (dxClusterConnected) {
     dxDisconnecting = true;
