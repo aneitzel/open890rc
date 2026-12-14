@@ -1788,13 +1788,28 @@ document.addEventListener("keydown", (e) => {
   if (!isPttKey(e) || e.ctrlKey || e.altKey || e.metaKey) return;
   if (pttBlocked(e)) return;
   e.preventDefault();
-  if (e.repeat || pttHeld || currentTX) return;
+  if (e.repeat) return;
+  // Toggle mode (Client Settings, TX tab -- same txHoldMode the mouse/touch TX button
+  // already respects, see its own pointerdown/up handlers above): the key only needed a
+  // bare PRESS forever, not holding it down. The keyboard path never checked txHoldMode at
+  // all and always ran the hold-to-talk branch below instead (Nutzer-Report 2026-12-14:
+  // "akzeptiert die Taste, aber kein Toggle. Hält nicht" -- confirmed not OS-specific, same
+  // on Mac): with that preference set to "toggle", a tap started TX exactly like a hold
+  // would, then the very next keyup (releasing a key is not held down for a toggle) called
+  // pttRelease() just like hold mode does, so TX never stayed on past the brief tap that
+  // started it -- it ignored the user's own toggle choice, mouse and keyboard disagreed.
+  if (!txHoldMode) {
+    if (currentTX && !myTX) return; // someone else is transmitting: do not cut in
+    setTX(!currentTX);
+    return;
+  }
+  if (pttHeld || currentTX) return;
   if (lastState && lastState.tx) return;
   pttHeld = true;
   setTX(true);
 });
 document.addEventListener("keyup", (e) => {
-  if (isPttKey(e)) pttRelease();
+  if (isPttKey(e) && txHoldMode) pttRelease();
 });
 window.addEventListener("blur", pttRelease);
 document.addEventListener("visibilitychange", () => {
@@ -2391,6 +2406,26 @@ const roofingGroup = makeButtonGroup(
   Object.entries(FILTER_LABELS).map(([value, label]) => ({ value, label }))
 );
 roofingGroup.onClick((filter) => send({ type: "setIFFilter", filter }));
+
+// Main-screen FIL1/FIL2/FIL3 buttons under the audio scope -- same A/B/C selection as
+// roofingGroup above, but always visible (not tucked inside the Filter Settings overlay).
+// Plain static FILn labels (Nutzer-Wunsch 2026-12-14: tried showing each filter's own cached
+// audio width here first, see the removed updateFilWidthButtons width logic and
+// probeFilterWidths in main.go's git history -- reading an unvisited filter's width meant
+// briefly switching the radio's actual filter in the background, which stayed noticeably
+// slow/disruptive even heavily tightened, so dropped in favour of just the plain label).
+const filWidthButtons = { A: document.getElementById("fil-width-a"), B: document.getElementById("fil-width-b"), C: document.getElementById("fil-width-c") };
+for (const [filter, btn] of Object.entries(filWidthButtons)) {
+  btn.addEventListener("click", () => send({ type: "setIFFilter", filter }));
+  // Long press opens Filter Settings, same as a long press on the audio scope itself
+  // (onLongPress(ascopeSvg, ...) further below) -- Nutzer-Wunsch 2026-12-14.
+  onLongPress(btn, openFilterSettingsOverlay);
+}
+function updateFilWidthButtons(state) {
+  for (const [filter, btn] of Object.entries(filWidthButtons)) {
+    btn.classList.toggle("active", state.ifFilter === filter);
+  }
+}
 
 // Filter window sliders in the flat track/fill look of the Hi/Lo cut slider (.level-slider): the fill
 // runs from the left edge (width, APF gain) or from the zero point (shift, APF shift, which can be
@@ -6945,6 +6980,7 @@ function applyState(state) {
   bandDropdown.setCurrent(state.band);
   filterDropdown.setCurrent(state.ifFilter);
   roofingGroup.setActive([state.ifFilter]);
+  updateFilWidthButtons(state);
   if (!filterSettingsOverlay.hidden && !filterWidthDragging) {
     refreshFilterSettingsOverlay();
   }

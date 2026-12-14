@@ -3058,7 +3058,12 @@ main [inert] {
   .slider-tx-block {
     grid-area: sliders;
     align-self: center;
-    margin-top: 0;
+    /* Shifted down (Nutzer-Wunsch 2026-12-14: "RFgain etc und TX button nach unten, soweit
+       PWR mittig auf Höhe von AF und SQL links sitzt") -- RFG/PWR/TX used to be centred on
+       their own 4-row cell (no free space in that row to redistribute, so margin-top shifts
+       it 1:1, not the half-of-margin a free-space-centred box would); value measured live
+       against the left side's AF/SQL slider pair (needed 16.8px, matches 1.05rem exactly). */
+    margin-top: 1.05rem;
     /* Gap sliders to TX button: the visible distance used to be ~60px (3.2rem reserved for the
        value + 0.75rem column gap); halved to ~30px (Nutzer-Wunsch 2026-10-30). The reservation
        itself is gone on desktop (see below), so the gap is set here. */
@@ -5244,6 +5249,7 @@ main.controls-off .slider::-moz-range-thumb {
 /* Audio scope under the sliders (desktop only, see drawAscope in app.js). Styled like the passband
    graphic of the filter settings (.filter-graph, .fg-*). */
 .ascope { display: none; }
+.fil-width-buttons { display: none; }
 .ascope .fg-spectrum, .filter-graph .fg-spectrum { fill: rgba(40, 70, 255, 0.45); stroke: rgba(255, 255, 255, 0.5); stroke-width: 0.6; }
 .ascope .fg-shape-line, .filter-graph .fg-shape-line { fill: none; stroke: rgba(255, 255, 255, 0.7); stroke-width: 1.1; }
 /* centre line: the same white as the filter outline, but quieter */
@@ -5257,10 +5263,24 @@ main.controls-off .slider::-moz-range-thumb {
   .ascope {
     display: block;
     grid-area: ascope;
-    /* level with the frequency display, centred between it and the right edge (Nutzer-Wunsch 2026-10-30) */
+    /* Level with the TOP of the frequency digits' own ink, not #freq's box (Nutzer-Wunsch
+       2026-12-14: "noch ein Stück runter auf Höhe der Digits der Frequenzanzeige", after
+       first landing on the S-meter's "9" mark). Both start in the same grid row-span
+       ("meter"/"ascope"/"freq" all share it) with align-self:start, so this margin-top is a
+       direct, 1:1 px offset from the grid area's own top edge. #freq's own box starts right
+       at that edge (no margin of its own) but the Digital-7 glyphs sit well inside it -- the
+       same ink-bounds ratios measured live for the VFO A/B indicator elsewhere in this file
+       (0.1885em from the box top to the glyph top, at this exact 68.8px font-size) give
+       0.1885 * 68.8px = 12.97px, landing the digit top at 111.03 + 12.97 = 124px from the
+       grid area's top edge. First tried margin-top:2.12rem to land the SVG's own box there,
+       but the scope's first text line ("LC: 0" etc.) sits ~5.4px further down inside the
+       SVG's own viewBox (internal padding) -- still visibly "zu tief" (Nutzer-Report,
+       screenshot). 1.72rem instead lands THAT text's own top at the digit top (previously
+       1.27rem for the "9" mark, 0 for the meter's own top edge before that, 2.1rem for the
+       full #freq BOX before that). */
     align-self: start;
     justify-self: center; /* centred in its area like the meter on the left, so it stays in the middle of the right half when the window is wide (Nutzer-Wunsch 2026-11-08) */
-    margin-top: 2.1rem; /* the frequency digits start about 2rem below the top of their grid row (clock/LED line above) */
+    margin-top: 1.72rem;
     /* reaches to the right edge of the area (as much room to the right as the meter has to the left, Nutzer-Wunsch
        2026-10-30) at a fixed height; the drawing widens with it (renderAscope), so it does not shrink with the window */
     margin-right: 0; /* (was 2.25rem while the scope was right-aligned) the bar meter's graphic starts 52px from the panel edge (92 vs 40), the area itself 16px: 36px more here */
@@ -5270,6 +5290,35 @@ main.controls-off .slider::-moz-range-thumb {
     margin-bottom: 0;
   }
   .ascope[hidden] { display: none; }
+  /* FIL1/FIL2/FIL3 width buttons, directly under the scope (Nutzer-Wunsch 2026-12-14) --
+     shares the "ascope" grid area with the scope svg above it (CSS grid allows more than one
+     item per named area, stacked in DOM order) instead of needing its own grid row; pushed
+     down by the scope's own fixed 110px height plus a small gap. Phone-hidden by the plain
+     (non-media-query) .fil-width-buttons rule further down, same as .ascope itself. */
+  .fil-width-buttons {
+    display: flex;
+    grid-area: ascope;
+    align-self: start;
+    justify-self: center;
+    /* Follows .ascope's own margin-top (now 1.72rem, see its comment) plus the scope's fixed
+       110px height plus a small gap -- stays directly under the scope regardless of where
+       that one sits. */
+    margin-top: calc(1.72rem + 110px + 0.6rem);
+    gap: 0.5rem;
+  }
+  /* Same smaller key size as the PWR/SWR/ALC/IC buttons under the analog meter
+     (.meter-block .meter-mode-btn) -- this group isn't inside .meter-block, so needs its own
+     copy of that scoped-down sizing instead of falling back to the bigger phone/default one. */
+  .fil-width-buttons .meter-mode-btn {
+    width: 2.4rem;
+    gap: 0.16rem;
+    padding: 0.18rem 0 0.16rem;
+    font-size: 0.56rem;
+  }
+  .fil-width-buttons .meter-mode-btn .mm-slit {
+    width: 5px;
+    height: 5px;
+  }
 }
 
 /* Filter settings: a wider window, so the scope at the top (and the sliders) get bigger

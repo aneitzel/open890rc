@@ -27,7 +27,7 @@
      github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css?v=1.1.2-4">
+<link rel="stylesheet" href="style.css?v=1.1.2-14">
 </head>
 <body>
 <!-- See .top-edge in style.css for what this is and why. -->
@@ -343,6 +343,28 @@
 
   <!-- Desktop only: the radio's audio scope (AF spectrum) under the sliders, see drawAscope in app.js -->
   <svg id="ascope" class="ascope filter-graph" viewBox="0 0 232 97" hidden></svg>
+
+  <!-- Desktop only, under the audio scope: one button per roofing filter (FIL1/FIL2/FIL3,
+       state.ifFilter A/B/C), styled like the PWR/SWR/ALC/IC keys under the analog meter
+       (.meter-mode-btn). Plain static FILn labels (Nutzer-Wunsch 2026-12-14: "nimm das
+       Auslesen der Filter komplett raus und zeige einfach FIL1, FIL2, FIL3 auf dem Button" --
+       the background per-filter audio-width probe/display tried first, see the removed
+       probeFilterWidths in cmd/open890rc/main.go's git history, briefly flipped the radio's
+       actual filter on every connect/mode change to learn each one's width, audibly/visibly
+       too slow and disruptive even tightened down, not worth it for a label). Separate from
+       the existing #filter-settings-roofing-buttons group (same A/B/C selection, but inside
+       the Filter Settings overlay) -- this one is always visible on the main screen instead. -->
+  <div id="fil-width-buttons" class="fil-width-buttons">
+    <button type="button" class="meter-mode-btn" id="fil-width-a" data-filter="A" data-i18n-title title="Roofing-Filter FIL1 wählen">
+      <span class="mm-slit"></span><span class="mm-label">FIL1</span>
+    </button>
+    <button type="button" class="meter-mode-btn" id="fil-width-b" data-filter="B" data-i18n-title title="Roofing-Filter FIL2 wählen">
+      <span class="mm-slit"></span><span class="mm-label">FIL2</span>
+    </button>
+    <button type="button" class="meter-mode-btn" id="fil-width-c" data-filter="C" data-i18n-title title="Roofing-Filter FIL3 wählen">
+      <span class="mm-slit"></span><span class="mm-label">FIL3</span>
+    </button>
+  </div>
 
   <div class="controls">
     <div class="ctrl-row-group">
@@ -1667,10 +1689,10 @@
   </div>
 </div>
 
-<script src="i18n.js?v=1.1.2-4"></script>
-<script src="app.js?v=1.1.2-4"></script>
-<script src="audio.js?v=1.1.2-4"></script>
-<script src="waterfall.js?v=1.1.2-4"></script>
-<script src="bandplan.js?v=1.1.2-4"></script>
+<script src="i18n.js?v=1.1.2-14"></script>
+<script src="app.js?v=1.1.2-14"></script>
+<script src="audio.js?v=1.1.2-14"></script>
+<script src="waterfall.js?v=1.1.2-14"></script>
+<script src="bandplan.js?v=1.1.2-14"></script>
 </body>
 </html>

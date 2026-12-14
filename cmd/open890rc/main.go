@@ -2308,6 +2308,7 @@ func main() {
 	// the radio after it was switched off (or never connected this run).
 	var lastReq *web.ConnectRequest
 	var lastReqMu sync.Mutex
+
 	connectRadio := func(req web.ConnectRequest) error {
 		port := req.Port
 		if port == 0 {
