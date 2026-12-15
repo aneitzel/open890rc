@@ -953,6 +953,9 @@ func main() {
 	bs3Replies := make(chan string, 4)
 	// "BSA<n>" replies (band scope averaging), see applyBandScopeAveraging.
 	bsaReplies := make(chan string, 4)
+	// "FM2<nn>" / "FM3<nn><11-digit Hz>" replies (frequency marker list), see refreshMarkers.
+	fm2Replies := make(chan string, 4)
+	fm3Replies := make(chan string, 8)
 	// Mode-change hook for the TX/RX equalizers (set further down, after the
 	// equalizer state exists).
 	var onModeChanged func()
@@ -1119,6 +1122,18 @@ func main() {
 		if len(msg) == 4 && strings.HasPrefix(msg, "BSA") {
 			select {
 			case bsaReplies <- msg:
+			default:
+			}
+		}
+		if len(msg) == 5 && strings.HasPrefix(msg, "FM2") {
+			select {
+			case fm2Replies <- msg:
+			default:
+			}
+		}
+		if len(msg) == 16 && strings.HasPrefix(msg, "FM3") {
+			select {
+			case fm3Replies <- msg:
 			default:
 			}
 		}
@@ -2309,6 +2324,68 @@ func main() {
 	var lastReq *web.ConnectRequest
 	var lastReqMu sync.Mutex
 
+	// refreshMarkers re-reads the whole frequency marker list (FM2 = count, then FM3<nn>
+	// for each 1..count) and broadcasts it via srv.SetMarkers. Shared by the RefreshMarkers
+	// Controls func, by AddMarker/DeleteMarker/DeleteAllMarkers below (which all call it after
+	// their own command so every browser's list stays in sync -- FM1/FM4 have no "Answer" of
+	// their own, per the Kenwood reference screenshot, only a fresh FM2/FM3 readout shows
+	// whether the change actually took), and by connectRadio itself (so a browser that was
+	// never the one to open the marker settings overlay still sees the radio's actual stored
+	// list, see connectRadio's own comment on this). Declared here, before connectRadio, rather
+	// than near the other marker-related code further down: a plain Go closure (unlike a
+	// hoisted JS function) must be declared before its first use in the same scope.
+	refreshMarkers := func() error {
+		conn := rm.current()
+		if conn == nil {
+			return fmt.Errorf("not connected to radio")
+		}
+		for len(fm2Replies) > 0 {
+			<-fm2Replies
+		}
+		if err := conn.Send("FM2"); err != nil {
+			return err
+		}
+		var count int
+		select {
+		case m := <-fm2Replies:
+			n, err := cat.ParseMarkerCount(m)
+			if err != nil {
+				return err
+			}
+			count = n
+		case <-time.After(2 * time.Second):
+			return fmt.Errorf("marker list: no reply to FM2")
+		}
+		list := make([]web.MarkerEntry, 0, count)
+		for i := 1; i <= count; i++ {
+			if rm.current() != conn {
+				return fmt.Errorf("marker list: connection changed mid-refresh")
+			}
+			for len(fm3Replies) > 0 {
+				<-fm3Replies
+			}
+			cmd, err := cat.EncodeMarkerReadQuery(i)
+			if err != nil {
+				return err
+			}
+			if err := conn.Send(cmd); err != nil {
+				return err
+			}
+			select {
+			case m := <-fm3Replies:
+				listNum, hz, err := cat.ParseMarkerRead(m)
+				if err != nil {
+					return err
+				}
+				list = append(list, web.MarkerEntry{Num: listNum, FreqHz: hz})
+			case <-time.After(2 * time.Second):
+				return fmt.Errorf("marker list: no reply to FM3%02d", i)
+			}
+		}
+		srv.SetMarkers(list)
+		return nil
+	}
+
 	connectRadio := func(req web.ConnectRequest) error {
 		port := req.Port
 		if port == 0 {
@@ -2381,6 +2458,24 @@ func main() {
 				log.Printf("main: sending initial query %q failed: %v", cmd, err)
 			}
 		}
+		// Frequency markers (FM1-FM4, Nutzer-Bug 2026-12-15: "MKR button öffnet settings auch
+		// wenn im gerät marker gespeichert sind... offenbar liest er sie erst aus wenn sich das
+		// fenster öffnet") -- the radio's own marker list was previously only read on demand,
+		// the very first time SOME browser opened the marker settings overlay (openMarkerOverlay
+		// sends "refreshMarkers"). A browser connecting before that point saw an empty list and
+		// (per the "open settings when list is empty" behaviour added moments earlier) a short
+		// click on MKR opened settings instead of toggling display, even though the radio
+		// actually has markers stored. Read the list once, right after every successful connect
+		// (Nutzer-Wunsch: "einmalig nach start", not repeated), same way the other per-connect
+		// initial queries above are unconditional regardless of whether a browser is watching
+		// yet. Runs in its own goroutine: unlike initialQueries' fire-and-forget conn.Send
+		// calls, refreshMarkers() actively waits on FM2/FM3 replies (up to 50 of them) and would
+		// otherwise block this connect path for no good reason.
+		go func() {
+			if err := refreshMarkers(); err != nil {
+				log.Printf("main: refreshing frequency markers after connect failed: %v", err)
+			}
+		}()
 		// A fresh connection doesn't know what the LAST connection left LA1
 		// or MAX-Po at (reset, power cycle, a different radio entirely) —
 		// force a resend regardless of whether the PA's on/off state itself
@@ -4889,6 +4984,48 @@ func main() {
 			}()
 			return nil
 		},
+		AddMarker: func(hz int) error {
+			conn := rm.current()
+			if conn == nil {
+				return fmt.Errorf("not connected to radio")
+			}
+			cmd, err := cat.EncodeMarkerRegister(hz)
+			if err != nil {
+				return err
+			}
+			if err := conn.Send(cmd); err != nil {
+				return err
+			}
+			time.Sleep(200 * time.Millisecond) // let the radio actually register it before reading the list back
+			return refreshMarkers()
+		},
+		DeleteMarker: func(num int) error {
+			conn := rm.current()
+			if conn == nil {
+				return fmt.Errorf("not connected to radio")
+			}
+			cmd, err := cat.EncodeMarkerDeleteByNumber(num)
+			if err != nil {
+				return err
+			}
+			if err := conn.Send(cmd); err != nil {
+				return err
+			}
+			time.Sleep(200 * time.Millisecond)
+			return refreshMarkers()
+		},
+		DeleteAllMarkers: func() error {
+			conn := rm.current()
+			if conn == nil {
+				return fmt.Errorf("not connected to radio")
+			}
+			if err := conn.Send(cat.EncodeMarkerDeleteAll()); err != nil {
+				return err
+			}
+			time.Sleep(200 * time.Millisecond)
+			return refreshMarkers()
+		},
+		RefreshMarkers: refreshMarkers,
 	}
 
 	txAudio := web.TXAudio{

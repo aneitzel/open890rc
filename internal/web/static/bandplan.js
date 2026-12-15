@@ -149,15 +149,24 @@
       ctx.fillRect(x0, y, x1 - x0 - (x1 - x0 > 3 ? 1 : 0), Hback); // a thin gap between neighbours
       ctx.restore();
       if (!label) continue;
+      // Nutzer-Wunsch 2026-12-15: "ich merke wenn die sprache umgestellt wird, sieht man
+      // trotzdem 'alle modi' in deutsch" -- these labels are canvas text, not DOM text, so
+      // i18n.js's own automatic DOM-walker (which only touches text nodes/title/placeholder/
+      // aria-label attributes) never sees them; translate explicitly via window.t (same
+      // function app.js already uses for other canvas/SVG text, e.g. the filter-graph tooltip)
+      // right before drawing, not once at PLANS-table-definition time, so a later language
+      // switch is picked up on the very next redraw. Same translated string for BOTH the fit
+      // check and the actual draw, since translated text can be a different width than German.
+      const txt = window.t ? window.t(label) : label;
       const x0css = x0 * sx, x1css = x1 * sx;
       ctx.save();
       ctx.scale(1 / sx, 1 / sy);
       ctx.font = `400 ${fontPx}px system-ui, sans-serif`;
       ctx.textBaseline = "middle";
       ctx.textAlign = "center";
-      if (x1css - x0css > ctx.measureText(label).width + 8) {
+      if (x1css - x0css > ctx.measureText(txt).width + 8) {
         ctx.fillStyle = "#06090c";
-        ctx.fillText(label, (x0css + x1css) / 2, (y + Hback / 2) * sy);
+        ctx.fillText(txt, (x0css + x1css) / 2, (y + Hback / 2) * sy);
       }
       ctx.restore();
     }
@@ -229,6 +238,19 @@
         try { localStorage.setItem(POS_KEY, p); } catch {}
         showPos();
         window.hamrcRedrawScope?.();
+      });
+      // Nutzer-Report 2026-12-15: pressing "Unten"/"Wasserfall" also visibly "pressed" the
+      // unrelated "Oben" button -- native :active is neutralized for this whole group in
+      // style.css (#bandplan-pos-buttons button:active), this explicit, per-button pointer
+      // tracking is what actually drives the pressed look now, strictly scoped to e.target
+      // (the exact element the pointer is down on), so it cannot visually affect a sibling
+      // no matter what quirk made native :active do that.
+      for (const ev of ["pointerup", "pointercancel", "pointerleave"]) {
+        btn.addEventListener(ev, () => btn.classList.remove("pressed"));
+      }
+      btn.addEventListener("pointerdown", (e) => {
+        if (e.button > 0) return;
+        btn.classList.add("pressed");
       });
     }
     document.getElementById("bandplan-overlay-close")?.addEventListener("click", () => { ov.hidden = true; });

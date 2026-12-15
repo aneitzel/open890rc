@@ -5675,30 +5675,6 @@ document.getElementById("reset-rx-audio-button").addEventListener("click", () =>
   if (window.hamrcRestartRxAudio) window.hamrcRestartRxAudio();
 });
 
-// Temporary diagnostic log overlay (Nutzer-Report 2026-12-11, see audio.js's own diagLog
-// comment for why this exists) -- plain scrollable text the user can read/screenshot
-// directly on the phone. Re-renders live while open (hamrcOnAudioDiag), stops re-rendering
-// (but keeps logging) once closed, so a long-open panel isn't constantly reflowing. Remove
-// this whole block once the root cause is found.
-const audioDiagOverlay = document.getElementById("audio-diag-overlay");
-const audioDiagLogEl = document.getElementById("audio-diag-log");
-function renderAudioDiagLog() {
-  if (audioDiagOverlay.hidden || !window.hamrcGetAudioDiagLog) return;
-  audioDiagLogEl.textContent = window.hamrcGetAudioDiagLog();
-  audioDiagLogEl.scrollTop = audioDiagLogEl.scrollHeight;
-}
-window.hamrcOnAudioDiag = renderAudioDiagLog;
-document.getElementById("audio-diag-button").addEventListener("click", () => {
-  audioDiagOverlay.hidden = false;
-  renderAudioDiagLog();
-});
-document.getElementById("audio-diag-close").addEventListener("click", () => {
-  audioDiagOverlay.hidden = true;
-});
-document.getElementById("audio-diag-clear").addEventListener("click", () => {
-  if (window.hamrcClearAudioDiagLog) window.hamrcClearAudioDiagLog();
-});
-
 // Recording (2026-10-12 user request): RX always, this browser's own TX
 // audio too while actually transmitting — audio.js owns the Web Audio
 // graph/MediaRecorder, this just drives the button (elapsed time, blinking
@@ -7392,6 +7368,10 @@ function connect() {
       dxSpotAdd(data);
       return;
     }
+    if (data.type === "markers") {
+      markerApply(data.list || []);
+      return;
+    }
     if (data.type === "clientConnected") {
       // another browser opened the page: short notice in the status line
       showClientInfo(
@@ -8594,6 +8574,179 @@ dxUpdateSizeLabel();
 // No initial window.hamrcSetDXSpotSize(...) call here on purpose -- waterfall.js loads AFTER
 // this file (index.html script order) and reads its own saved default straight from
 // localStorage instead, same convention as MIC_GAIN_DEFAULT elsewhere (see its own comment).
+
+// Frequency marker list (FM1-FM4, Nutzer-Wunsch 2026-12-14): the radio's own stored list of
+// up to 50 frequencies (see internal/cat/marker.go's own comment for the protocol). The
+// server owns the list (main.go's refreshMarkers re-reads it after every add/delete and
+// broadcasts it as {type:"markers", list:[{num, freqHz}, ...]}, see app.js's own ws.onmessage
+// dispatch) -- this file is just the button/overlay/list-rendering, same split as the DX
+// cluster feed above. MKR button is styled/behaves like the IARU one right next to it
+// (bandplan.js): short click toggles the ticks/labels in the spectrum (per-browser,
+// localStorage), long press opens the settings overlay (add/list/delete, server-wide).
+const MARKER_ENABLE_KEY = "open890rc.markerOverlayOn";
+let markerList = [];
+let markerOn = false;
+try {
+  markerOn = localStorage.getItem(MARKER_ENABLE_KEY) === "1";
+} catch (e) {}
+const markerButton = document.getElementById("marker-button");
+markerButton.classList.toggle("active", markerOn);
+// app.js runs (and this top-level code executes) before waterfall.js's own <script> tag even
+// loads (see the tag order in index.html) -- window.hamrcSetMarkerOverlayActive doesn't exist
+// yet at this exact line, so calling it here on a fresh page load would silently no-op. A
+// setTimeout(…, 0) defers to the next task, by which point every synchronous <script> on the
+// page (including waterfall.js) has already run. Same reasoning applies to markerPushStyle()
+// further below for the same bridge-not-defined-yet reason.
+setTimeout(() => {
+  if (window.hamrcSetMarkerOverlayActive) window.hamrcSetMarkerOverlayActive(markerOn);
+}, 0);
+markerButton.addEventListener("click", () => {
+  // Nutzer-Wunsch 2026-12-15: a short click with an empty marker list makes no sense to
+  // toggle (nothing to show) -- open the settings overlay directly instead, same as a long
+  // press would, so the first thing a new user sees is "add a marker", not a no-op toggle.
+  if (!markerList.length) {
+    openMarkerOverlay();
+    return;
+  }
+  markerOn = !markerOn;
+  markerButton.classList.toggle("active", markerOn);
+  try {
+    localStorage.setItem(MARKER_ENABLE_KEY, markerOn ? "1" : "0");
+  } catch (e) {}
+  if (window.hamrcSetMarkerOverlayActive) window.hamrcSetMarkerOverlayActive(markerOn);
+});
+
+const markerOverlay = document.getElementById("marker-overlay");
+const markerListEl = document.getElementById("marker-list");
+const markerAddFreqInput = document.getElementById("marker-add-freq");
+
+function markerRenderList() {
+  markerListEl.replaceChildren(
+    ...markerList.map((m) => {
+      const row = document.createElement("div");
+      row.className = "marker-row";
+      const freq = document.createElement("span");
+      freq.textContent = `${(m.freqHz / 1e6).toFixed(3)} MHz`;
+      const del = document.createElement("button");
+      del.type = "button";
+      del.textContent = "✕";
+      del.title = "Marker löschen";
+      del.addEventListener("click", () => send({ type: "deleteMarker", value: m.num }));
+      row.append(freq, del);
+      return row;
+    })
+  );
+  if (!markerList.length) {
+    const empty = document.createElement("div");
+    empty.className = "marker-row-empty";
+    empty.textContent = "Keine Marker gespeichert.";
+    markerListEl.append(empty);
+  }
+}
+// Called from ws.onmessage on every {type:"markers"} broadcast -- the server-owned list,
+// shared by every browser (not a per-browser localStorage thing, unlike markerOn above).
+function markerApply(list) {
+  markerList = list;
+  if (window.hamrcSetMarkers) window.hamrcSetMarkers(list);
+  if (!markerOverlay.hidden) markerRenderList();
+}
+function openMarkerOverlay() {
+  if (currentHz) markerAddFreqInput.value = (currentHz / 1e6).toFixed(3);
+  markerRenderList();
+  markerOverlay.hidden = false;
+  // Nutzer-Wunsch 2026-12-15: "Den color picker so breit machen wie den Text 'Colour' darüber"
+  // -- measured fresh every time the overlay opens (not once at page load, where the still-
+  // hidden overlay would measure 0 width) so it matches whichever language is active now, not
+  // whichever was active the first time this ran.
+  const markerColorLabelSpan = markerColorPicker.closest("label")?.querySelector("span");
+  if (markerColorLabelSpan?.firstChild) {
+    // The span itself is flex-stretched to the full row width (same ".overlay-panel label"
+    // column layout every other label here uses) -- its own getBoundingClientRect() would
+    // measure that stretched box, not the short word's actual rendered width. A Range over the
+    // text node gives the tight bounding box of the glyphs themselves instead.
+    const range = document.createRange();
+    range.selectNodeContents(markerColorLabelSpan.firstChild);
+    markerColorPicker.style.width = `${range.getBoundingClientRect().width}px`;
+  }
+  send({ type: "refreshMarkers" }); // in case another browser changed the list since the last broadcast
+}
+onLongPress(markerButton, openMarkerOverlay);
+document.getElementById("marker-add-button").addEventListener("click", () => {
+  const mhz = Number(markerAddFreqInput.value);
+  if (!Number.isFinite(mhz) || mhz <= 0) return;
+  send({ type: "addMarker", hz: Math.round(mhz * 1e6) });
+});
+document.getElementById("marker-delete-all").addEventListener("click", async () => {
+  if (markerList.length && !(await showConfirmDialog("Alle Frequenzmarker löschen?"))) return;
+  send({ type: "deleteAllMarkers" });
+});
+document.getElementById("marker-overlay-close").addEventListener("click", () => {
+  markerOverlay.hidden = true;
+});
+
+// Marker line appearance (Nutzer-Wunsch 2026-12-15): per-browser (localStorage), not part of
+// the server-owned marker list itself. waterfall.js draws with these via hamrcSetMarkerStyle.
+const MARKER_WIDTH_KEY = "open890rc.markerLineWidth";
+const MARKER_HEIGHT_KEY = "open890rc.markerHeightPct";
+const MARKER_COLOR_KEY = "open890rc.markerColor";
+const markerWidthSlider = document.getElementById("marker-width-slider");
+const markerWidthFill = document.getElementById("marker-width-fill");
+const markerWidthValue = document.getElementById("marker-width-value");
+const markerHeightSlider = document.getElementById("marker-height-slider");
+const markerHeightFill = document.getElementById("marker-height-fill");
+const markerHeightValue = document.getElementById("marker-height-value");
+const markerColorPicker = document.getElementById("marker-color-picker");
+let markerLineWidth = 1.5;
+let markerHeightPct = 100;
+let markerColor = "#ffffff";
+try {
+  const w = Number(localStorage.getItem(MARKER_WIDTH_KEY));
+  if (Number.isFinite(w) && w >= 0.5 && w <= 4) markerLineWidth = w;
+} catch (e) {}
+try {
+  const h = Number(localStorage.getItem(MARKER_HEIGHT_KEY));
+  if (Number.isFinite(h) && h >= 10 && h <= 100) markerHeightPct = h;
+} catch (e) {}
+try {
+  const c = localStorage.getItem(MARKER_COLOR_KEY);
+  if (c && /^#[0-9a-fA-F]{6}$/.test(c)) markerColor = c;
+} catch (e) {}
+function markerPushStyle() {
+  if (window.hamrcSetMarkerStyle) window.hamrcSetMarkerStyle({ widthPx: markerLineWidth, heightPct: markerHeightPct, color: markerColor });
+}
+markerWidthSlider.value = markerLineWidth;
+markerWidthValue.textContent = `${markerLineWidth.toFixed(1)}px`;
+setLevelFill(markerWidthFill, markerWidthSlider);
+markerHeightSlider.value = markerHeightPct;
+markerHeightValue.textContent = `${markerHeightPct}%`;
+setLevelFill(markerHeightFill, markerHeightSlider);
+markerColorPicker.value = markerColor;
+setTimeout(markerPushStyle, 0); // see the hamrcSetMarkerOverlayActive comment above for why
+markerWidthSlider.addEventListener("input", () => {
+  markerLineWidth = Number(markerWidthSlider.value);
+  markerWidthValue.textContent = `${markerLineWidth.toFixed(1)}px`;
+  setLevelFill(markerWidthFill, markerWidthSlider);
+  markerPushStyle();
+  try {
+    localStorage.setItem(MARKER_WIDTH_KEY, String(markerLineWidth));
+  } catch (e) {}
+});
+markerHeightSlider.addEventListener("input", () => {
+  markerHeightPct = Number(markerHeightSlider.value);
+  markerHeightValue.textContent = `${markerHeightPct}%`;
+  setLevelFill(markerHeightFill, markerHeightSlider);
+  markerPushStyle();
+  try {
+    localStorage.setItem(MARKER_HEIGHT_KEY, String(markerHeightPct));
+  } catch (e) {}
+});
+markerColorPicker.addEventListener("input", () => {
+  markerColor = markerColorPicker.value;
+  markerPushStyle();
+  try {
+    localStorage.setItem(MARKER_COLOR_KEY, markerColor);
+  } catch (e) {}
+});
 
 // Same "drive the panel background's own alpha, not the element's CSS opacity" approach as
 // ft8ApplyOpacity above (see its own comment for why) -- .dxspot-panel's background rule

@@ -27,7 +27,7 @@
      github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css?v=1.1.2-14">
+<link rel="stylesheet" href="style.css?v=1.1.2-31">
 </head>
 <body>
 <!-- See .top-edge in style.css for what this is and why. -->
@@ -551,12 +551,19 @@
     <span class="scope-title-text">SPECTRUM SCOPE</span>
     <label class="scope-auto-label max-hold-group" title="Spitzenwerte im Hintergrund halten">
       <input type="checkbox" id="scope-maxhold-checkbox" checked>
-      Max Hold
+      Hold
     </label>
     <label class="scope-auto-label scope-smooth-group">
       <input type="checkbox" id="scope-smooth-checkbox" checked>
       Smooth
     </label>
+    <!-- Frequency marker list (FM1-FM4, Nutzer-Wunsch 2026-12-14/15): up to 50 frequencies
+         the radio itself stores/recalls, see marker.go's comment for the full protocol. A
+         push-button like IARU next to it (Nutzer-Wunsch 2026-12-15: "keinen haken draus
+         machen sondern einen button wie IARU"), placed LEFT of IARU: short click toggles the
+         ticks in the spectrum, long press (onLongPress, app.js) opens #marker-overlay (add
+         current frequency, list with per-entry delete, delete all). -->
+    <div class="btn-group scope-smooth-group"><button type="button" id="marker-button" class="small-btn" data-i18n-title title="Frequenzmarker einblenden, lange drücken für Einstellungen">MKR</button></div>
     <!-- IARU band plan strip, ported from open705's bandplan.js (Nutzer-Wunsch
          2026-12-09: "bandplananzeige aus open705 übernehmen"), positioned here
          right of Smooth per the same request. Short click toggles the strip,
@@ -969,15 +976,6 @@
             </button>
             <span>VoIP reset</span>
           </div>
-          <!-- Temporary diagnostic tool (Nutzer-Report 2026-12-11: RX stays silent on iPhone
-               after TX held >3s, traffic drops to 0, only a screen touch revives it -- four
-               fix attempts so far did not help, this logs the actual client-side state
-               instead of guessing a fifth time). Shows a plain scrollable text log the user
-               can read/screenshot directly on the phone, no Mac/cable needed. Remove once
-               the root cause is found. -->
-          <button type="button" id="audio-diag-button" class="audio-btn" title="Diagnose-Log (temporär)">
-            <span style="font-size:0.7rem">DIAG</span>
-          </button>
         </div>
         <label id="audio-output-row" hidden data-i18n-title title="Gerät für die Tonausgabe (nur dieser Browser). Auf iPhone/iPad wählt iOS das Gerät selbst, dort wird die Auswahl nicht angezeigt">
           <span data-i18n>Tonausgabe auf:</span>
@@ -1100,20 +1098,6 @@
     </div>
     <div class="overlay-actions">
       <button type="button" id="audio-overlay-close" class="primary" data-i18n>Schließen</button>
-    </div>
-  </div>
-</div>
-
-<!-- Temporary diagnostic log overlay (Nutzer-Report 2026-12-11, see #audio-diag-button's own
-     comment). Plain readable/screenshot-able text, no Mac/cable needed. Remove once the
-     iPhone RX-after-TX bug is actually found. -->
-<div id="audio-diag-overlay" class="overlay" hidden>
-  <div class="overlay-panel">
-    <h2>Audio Diagnose (temporär)</h2>
-    <pre id="audio-diag-log" style="max-height:60vh;overflow-y:auto;font-size:0.7rem;line-height:1.3;text-align:left;white-space:pre-wrap;background:#000;border:1px solid var(--overlay-border);border-radius:6px;padding:0.5rem;"></pre>
-    <div class="overlay-actions">
-      <button type="button" id="audio-diag-clear">Clear</button>
-      <button type="button" id="audio-diag-close" class="primary">Close</button>
     </div>
   </div>
 </div>
@@ -1413,6 +1397,53 @@
   </div>
 </div>
 
+<!-- Frequency marker list (lange Druck auf den MKR-Button), FM1-FM4 -- see marker.js's own
+     comment for the protocol. The radio stores this list itself (up to 50 entries), so this
+     overlay is just a thin view onto it: "add current frequency" plus a scrollable list with
+     one delete button per entry and a "delete all". -->
+<div id="marker-overlay" class="overlay" hidden>
+  <div class="overlay-panel">
+    <h2>Frequenzmarker</h2>
+    <div class="field-pair">
+      <label data-i18n-title title="Fügt die aktuelle VFO-Frequenz als Marker hinzu (bearbeitbar)">
+        <span>Frequenz (MHz)</span>
+        <input type="number" id="marker-add-freq" step="0.001" min="0.03" max="74.8">
+      </label>
+      <button type="button" id="marker-add-button">Hinzufügen</button>
+    </div>
+    <!-- Appearance of the marker lines in the spectrum (Nutzer-Wunsch 2026-12-15: "Strichstärke
+         der marker und höhe ... soll einstellbar sein in settings. Farbe einstellen wäre auch
+         noch gut"), per-browser (localStorage), not server-wide like the list itself. -->
+    <label>
+      <span>Strichstärke <span class="ctrl-max" id="marker-width-value"></span></span>
+      <div class="level-slider">
+        <div class="level-slider-track"></div>
+        <div class="level-slider-fill" id="marker-width-fill"></div>
+        <input type="range" id="marker-width-slider" min="0.5" max="4" step="0.5" value="1.5">
+      </div>
+    </label>
+    <label data-i18n-title title="Höhe der Linie, ausgehend von der Spektrummitte">
+      <span>Höhe <span class="ctrl-max" id="marker-height-value"></span></span>
+      <div class="level-slider">
+        <div class="level-slider-track"></div>
+        <div class="level-slider-fill" id="marker-height-fill"></div>
+        <input type="range" id="marker-height-slider" min="10" max="100" step="5" value="100">
+      </div>
+    </label>
+    <div class="field-pair">
+      <label>
+        <span>Farbe</span>
+        <input type="color" id="marker-color-picker" value="#ffffff">
+      </label>
+    </div>
+    <div id="marker-list" class="marker-list"></div>
+    <div class="overlay-actions">
+      <button type="button" id="marker-delete-all" class="danger">Alle löschen</button>
+      <button type="button" id="marker-overlay-close" class="primary">Schliessen</button>
+    </div>
+  </div>
+</div>
+
 <!-- DX cluster settings (Nutzer-Wunsch 2026-12-06): moved here from the Server Settings
      "DXcluster" tab, opened via a long press on the DX button instead -- same access gate
      as before (admin-only connect/auto, see Controls.ConnectDXCluster/SetDXClusterAuto in
@@ -1689,10 +1720,10 @@
   </div>
 </div>
 
-<script src="i18n.js?v=1.1.2-14"></script>
-<script src="app.js?v=1.1.2-14"></script>
-<script src="audio.js?v=1.1.2-14"></script>
-<script src="waterfall.js?v=1.1.2-14"></script>
-<script src="bandplan.js?v=1.1.2-14"></script>
+<script src="i18n.js?v=1.1.2-31"></script>
+<script src="app.js?v=1.1.2-31"></script>
+<script src="audio.js?v=1.1.2-31"></script>
+<script src="waterfall.js?v=1.1.2-31"></script>
+<script src="bandplan.js?v=1.1.2-31"></script>
 </body>
 </html>

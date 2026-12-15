@@ -193,6 +193,18 @@ type Controls struct {
 	// off, so this turns it on first if needed, same as
 	// SetVoiceMsgOverlay(true) but without that one's full channel re-query.
 	QuickSendVoiceMsg func(channel int) error
+	// Frequency marker list (FM1-FM4, see marker.go/cat/marker.go). AddMarker
+	// registers hz (Set 2 -- the browser always sends an explicit frequency, Set
+	// 1's "register the current rx frequency" is covered by the browser just
+	// sending its own current frequency). DeleteMarker removes one list entry by
+	// its 1-50 position (Set 2), DeleteAllMarkers clears the whole list (Set 1).
+	// RefreshMarkers re-reads the whole list (FM2 + FM3 x N) and broadcasts it,
+	// used after every add/delete and on demand (e.g. opening the settings
+	// overlay).
+	AddMarker        func(hz int) error
+	DeleteMarker     func(num int) error
+	DeleteAllMarkers func() error
+	RefreshMarkers   func() error
 }
 
 // ConnectRequest is what a browser client's setup dialog supplies to (re)dial
@@ -284,6 +296,8 @@ type Server struct {
 	dxCallsign  string
 	dxAuto      bool
 	dxLastErr   string
+
+	markers markerState // marker.go
 }
 
 // clientIdleRestoreDelay is the grace period after the last /ws client
@@ -846,6 +860,14 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		err = s.controls.DeleteVoiceMsg(msg.Channel)
 	case "voiceMsgQuickSend":
 		err = s.controls.QuickSendVoiceMsg(msg.Channel)
+	case "addMarker":
+		err = s.controls.AddMarker(msg.Hz)
+	case "deleteMarker":
+		err = s.controls.DeleteMarker(msg.Value)
+	case "deleteAllMarkers":
+		err = s.controls.DeleteAllMarkers()
+	case "refreshMarkers":
+		err = s.controls.RefreshMarkers()
 	default:
 		log.Printf("web: unknown client message type %q", msg.Type)
 		return
@@ -1299,6 +1321,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	_ = conn.WriteMessage(websocket.TextMessage, s.ft8HistoryPayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.dxClusterStatePayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.dxSpotHistoryPayload())
+	_ = conn.WriteMessage(websocket.TextMessage, s.markersPayload())
 
 	// errCh carries one-off messages meant for just this client (a failed
 	// "connect", right now) into the same writer loop below as the broadcast

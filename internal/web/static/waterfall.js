@@ -1206,6 +1206,39 @@
       }
       overlayCtx.globalAlpha = 1;
     }
+
+    // Frequency markers (FM1-FM4, Nutzer-Wunsch 2026-12-14): the radio's own stored marker
+    // list (up to 50 frequencies) -- just a plain bright vertical line per marker in the
+    // displayed span, no label/tick/plate (Nutzer-Wunsch 2026-12-15: "die Frequenz muss nicht
+    // dranstehen, entfernen"). Line width/height/colour are user-settable (Nutzer-Wunsch
+    // 2026-12-15, markerLineWidthPx/markerHeightPct/markerLineColor above, pushed from the
+    // marker overlay's own sliders+colour picker in app.js) -- height is a percentage of the
+    // spectrum trace's own height (grid.specRows, backing pixels, same as the grid lines just
+    // above), centred on the spectrum's own vertical middle like the very first version of
+    // this had it ("höhe ausgehend von der mitte wie bisher"), not anchored to its top like
+    // the DX spot ticks are. 100% (the default) means the full trace height, same as the
+    // in-between "always full height" version of this had unconditionally.
+    if (markerOverlayActive && markersActive.length) {
+      // This block runs inside the outer save()/scale(1/sx,1/sy) above (CSS-pixel space, same
+      // as displayWidthPx/cx below) -- grid.specRows is backing ROWS, so convert via grid.sy
+      // (same relationship drawSpectrumGrid's own specCssH/specRows conversion uses) instead
+      // of mixing backing and CSS units.
+      const specCssH = grid.specRows * grid.sy;
+      const specMid = specCssH / 2;
+      const lineHalf = (specCssH * (markerHeightPct / 100)) / 2;
+      overlayCtx.strokeStyle = markerLineColor;
+      overlayCtx.lineWidth = markerLineWidthPx;
+      overlayCtx.globalAlpha = 0.85;
+      for (const m of markersActive) {
+        if (Math.abs(m.freqHz - vfoHz) > spanHz / 2) continue;
+        const cx = (0.5 + (m.freqHz - vfoHz) / spanHz) * displayWidthPx;
+        overlayCtx.beginPath();
+        overlayCtx.moveTo(cx, specMid - lineHalf);
+        overlayCtx.lineTo(cx, specMid + lineHalf);
+        overlayCtx.stroke();
+      }
+      overlayCtx.globalAlpha = 1;
+    }
     overlayCtx.restore();
   }
 
@@ -1299,6 +1332,64 @@
   };
   window.hamrcSetDXSpotSize = function (factor) {
     dxSpotSizeFactor = factor > 0 ? factor : 1;
+    drawOverlay();
+  };
+
+  // Frequency marker list (Nutzer-Wunsch 2026-12-14) -- app.js's markerApply() calls
+  // hamrcSetMarkers on every "markers" broadcast; hamrcSetMarkerOverlayActive toggles the
+  // MKR button's own on/off state (independent of the settings overlay being open).
+  //
+  // Nutzer-Report 2026-12-15: "nach connect und aktivieren von marker wird das gewählte design
+  // nicht übernommen, erst wenn man in die settings geht und etwas verstellt und wieder raus".
+  // Root cause: app.js's own startup code (markerButton.classList.toggle, markerPushStyle())
+  // runs BEFORE this script even loads (see the <script> tag order in index.html -- app.js is
+  // listed first), so window.hamrcSetMarkerOverlayActive/hamrcSetMarkerStyle don't exist yet at
+  // that point and those calls silently no-op (an earlier fix tried deferring them with
+  // setTimeout(…, 0), which turned out not to reliably win the race against this script's own
+  // load+parse either). Read the same localStorage keys app.js's sliders/checkbox use DIRECTLY
+  // here instead, at this script's own init -- by the time code in THIS file runs, it can only
+  // ever be after this script itself has fully loaded, so there is no race left to lose. app.js
+  // pushing live updates while the user actually drags a slider still works exactly as before;
+  // this only fixes the INITIAL value on a fresh page load/reconnect.
+  const MARKER_ENABLE_KEY = "open890rc.markerOverlayOn";
+  const MARKER_WIDTH_KEY = "open890rc.markerLineWidth";
+  const MARKER_HEIGHT_KEY = "open890rc.markerHeightPct";
+  const MARKER_COLOR_KEY = "open890rc.markerColor";
+  let markersActive = [];
+  let markerOverlayActive = false;
+  try {
+    markerOverlayActive = localStorage.getItem(MARKER_ENABLE_KEY) === "1";
+  } catch (e) {}
+  // heightPct 100 = full spectrum height (the plain default before this became configurable),
+  // lower values shrink the line evenly from the middle.
+  let markerLineWidthPx = 1.5;
+  let markerHeightPct = 100;
+  let markerLineColor = "#ffffff";
+  try {
+    const w = Number(localStorage.getItem(MARKER_WIDTH_KEY));
+    if (Number.isFinite(w) && w >= 0.5 && w <= 4) markerLineWidthPx = w;
+  } catch (e) {}
+  try {
+    const h = Number(localStorage.getItem(MARKER_HEIGHT_KEY));
+    if (Number.isFinite(h) && h >= 10 && h <= 100) markerHeightPct = h;
+  } catch (e) {}
+  try {
+    const c = localStorage.getItem(MARKER_COLOR_KEY);
+    if (c && /^#[0-9a-fA-F]{6}$/.test(c)) markerLineColor = c;
+  } catch (e) {}
+  window.hamrcSetMarkers = function (list) {
+    markersActive = list || [];
+    drawOverlay();
+  };
+  window.hamrcSetMarkerOverlayActive = function (active) {
+    markerOverlayActive = !!active;
+    drawOverlay();
+  };
+  window.hamrcSetMarkerStyle = function (opts) {
+    if (!opts) return;
+    if (Number.isFinite(opts.widthPx)) markerLineWidthPx = opts.widthPx;
+    if (Number.isFinite(opts.heightPct)) markerHeightPct = opts.heightPct;
+    if (opts.color) markerLineColor = opts.color;
     drawOverlay();
   };
 
