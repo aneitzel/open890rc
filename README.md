@@ -237,7 +237,7 @@ The Digital-7 font is the only part with a non-commercial restriction.
 
 ## Credits
 
-- Protocol knowledge and reference: [open890](https://github.com/open890/open890)
+- Protocol knowledge and reference: [open890](https://github.com/tonyc/open890)
   by Tony Collen (MIT license), whose work inspired this project, and its
   `kenwood-ts890` documentation.
 - [Kenwood TS-890S PC command reference](https://www.kenwood.com/) for the CAT commands.
