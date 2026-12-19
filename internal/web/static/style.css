@@ -5948,6 +5948,11 @@ main.controls-off #scope-toggle-button.active {
   .chat-clear { display: inline-flex; align-items: center; color: rgba(255, 255, 255, 0.5); }
   .chat-clear:hover { color: #ff6b6b; }
   .chat-clear[hidden] { display: none; }
+  /* Alert sound bell (ported from open705, 2026-12-19): dim + crossed out while muted. */
+  .chat-sound { display: inline-flex; align-items: center; color: rgba(255, 255, 255, 0.5); opacity: 0.85; }
+  .chat-sound .slash { display: none; }
+  .chat-sound.muted { opacity: 0.45; }
+  .chat-sound.muted .slash { display: inline; }
   .chat-log {
     flex: 1 1 110px; /* 110px by default, takes the extra height when the panel is made taller */
     min-height: 40px;

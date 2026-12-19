@@ -7432,6 +7432,69 @@ const CHAT_PILL_POS_KEY = "open890rc.chatPillPos";
 let chatAdmin = false; // set by applyAdminUi: admins can delete lines
 let chatLastSeq = 0;
 let chatEnabledByServer = true; // an admin can switch the chat off for everybody ("chatConfig" from the server)
+
+// Alert sound for a new message from somebody else (ported from open705, 2026-12-19): Morse K
+// (dah dit dah, 700 Hz, "go ahead"), built with Web Audio. On by default; the bell button in
+// the header mutes it (remembered per browser). The AudioContext is created on the first click
+// or key press anywhere on the page, since browsers require a user gesture before audio plays.
+const CHAT_SOUND_KEY = "open890rc.chatSound";
+let chatSoundOn = true;
+try { chatSoundOn = localStorage.getItem(CHAT_SOUND_KEY) !== "0"; } catch (e) {}
+let chatActx = null;
+function chatUnlockAudio() {
+  if (!chatActx) {
+    try { chatActx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+  }
+  if (chatActx.state === "suspended") chatActx.resume();
+}
+for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, chatUnlockAudio, { capture: true });
+function chatPlayK() {
+  if (!chatActx) return; // no gesture yet: the browser would not play it
+  if (chatActx.state === "suspended") chatActx.resume();
+  const unit = 0.07, t0 = chatActx.currentTime + 0.02;
+  let t = t0;
+  for (const len of [3, 1, 3]) {
+    const o = chatActx.createOscillator(), g = chatActx.createGain(), d = len * unit;
+    o.type = "sine";
+    o.frequency.value = 700;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.18, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(chatActx.destination);
+    o.start(t);
+    o.stop(t + d + 0.05);
+    t += d + unit;
+  }
+}
+const chatSoundButton = document.getElementById("chat-sound");
+function chatShowSound() {
+  if (!chatSoundButton) return;
+  chatSoundButton.classList.toggle("muted", !chatSoundOn);
+  // Raw German text, not window.t() here: i18n.js's own MutationObserver translates attributes
+  // written by scripts after the page loads (same as the status line), and re-translates them
+  // automatically on a later language switch -- pre-translating once here would leave the title
+  // stuck in whatever language was active at the last click.
+  chatSoundButton.title = chatSoundOn ? "Hinweiston bei neuer Nachricht: an (Klick: stumm)" : "Hinweiston stumm (Klick: Ton an)";
+  chatSoundButton.setAttribute("aria-label", chatSoundOn ? "Hinweiston stumm schalten" : "Hinweiston einschalten");
+}
+chatShowSound();
+chatSoundButton?.addEventListener("click", () => {
+  chatSoundOn = !chatSoundOn;
+  try { localStorage.setItem(CHAT_SOUND_KEY, chatSoundOn ? "1" : "0"); } catch (e) {}
+  chatShowSound();
+  if (chatSoundOn) { chatUnlockAudio(); chatPlayK(); } // a short sample when switched on
+});
+// The server echoes every message back to everybody, including the sender: what this browser
+// itself just sent should not make a sound.
+const chatMySent = [];
+function chatWasMine(text) {
+  const now = Date.now();
+  while (chatMySent.length && now - chatMySent[0].at > 10000) chatMySent.shift();
+  const i = chatMySent.findIndex((m) => m.text === text);
+  if (i < 0) return false;
+  chatMySent.splice(i, 1);
+  return true;
+}
 // Desktop: open whenever the chat is on. Phone: closed until a message from somebody else comes in or the CHAT key is
 // pressed (the chat then replaces the whole waterfall area). Minimising lasts only until the next message.
 const chatPhoneMQ = window.matchMedia("(max-width: 799px)");
@@ -7511,6 +7574,7 @@ function chatAdd(e) {
   chatLastSeq = e.seq;
   chatRender(e);
   chatScrollEnd();
+  if (e.kind === "msg" && chatSoundOn && !chatWasMine(e.text)) chatPlayK();
   // a minimised chat opens again for a message (not for join lines, those are only informative), so none is overlooked
   if (!chatOpen && e.kind === "msg") {
     // phone: the chat takes the waterfall's place, so SPEC goes off (and comes back when the chat is closed)
@@ -7680,6 +7744,7 @@ document.getElementById("chat-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const text = chatInput.value.trim();
   if (!text) return;
+  chatMySent.push({ text, at: Date.now() });
   send({ type: "chat", text });
   chatInput.value = "";
 });
@@ -8103,9 +8168,15 @@ ft8BuildHeader();
 // Shared by ft8Add (one live slot) and ft8History (every slot decoded so far,
 // for a browser that joins later) - render only once per call from the
 // latter, not once per slot.
+// The slot message (time, number of stations, decoding time) goes to the title bar
+// (#ft8-status, right behind "FT8") and is replaced by the next one -- ported from open705
+// (2026-12-19, "FT8 slot message in the title bar"), the row list used to carry this as its
+// own "note" row, scrolling past like any other decoded line even though it is really a
+// per-slot header, not a station.
+const ft8StatusEl = document.getElementById("ft8-status");
 function ft8PushSlot(msg) {
   if (ft8Rows.length === 1 && ft8Rows[0].note && ft8Rows[0].note.startsWith("Warte auf")) ft8Rows.length = 0;
-  ft8Rows.push({ note: `${msg.time} UTC · ${msg.lines.length} dekodiert (${(msg.ms / 1000).toFixed(1)} s)` });
+  if (ft8StatusEl) ft8StatusEl.textContent = `${msg.lines.length} dekodiert (${(msg.ms / 1000).toFixed(1)} s)`;
   for (const l of msg.lines) ft8Rows.push({ line: l });
   if (ft8Rows.length > 300) ft8Rows.splice(0, ft8Rows.length - 300);
 }
@@ -8150,6 +8221,7 @@ function ft8ApplyState(on, locator) {
   ft8On = on;
   ft8Button.classList.toggle("active", on);
   ft8El.hidden = !on;
+  if (!on && ft8StatusEl) ft8StatusEl.textContent = "";
   if (on) {
     if (!ft8Rows.length) {
       ft8Rows.push({ note: "Warte auf den nächsten 15-s-Slot ..." });
@@ -9934,4 +10006,31 @@ setTimeout(() => revealMain(true), 2500);
   };
   apply();
   q.addEventListener("change", apply);
+})();
+
+// Click to front (ported from open705, 2026-12-19): the chat/FT8/DX-spot window that was
+// clicked last lies in front of the others, same "one z-index each, from a base up" scheme --
+// base 6 here matches these three windows' own existing static z-index (style.css's .chat/
+// .ft8/.dxspot, all 6), so the very first click doesn't jump anything that wasn't already
+// about to be layered anyway; the inline style set here simply overrides that shared static
+// value once a window has actually been brought forward. Far below .overlay's z-index (100),
+// so a settings/filter/etc. overlay always still wins. Until the first click the order is as
+// listed (DX spot in front of FT8 in front of chat, matching index.html's own DOM order).
+(() => {
+  const FRONT = ["chat", "ft8", "dxspot"];
+  const order = FRONT.slice(); // back to front
+  const stack = () => order.forEach((id, i) => {
+    const el = document.getElementById(id);
+    if (el) el.style.zIndex = String(6 + i);
+  });
+  for (const id of FRONT) {
+    document.getElementById(id)?.addEventListener("pointerdown", () => {
+      const i = order.indexOf(id);
+      if (i < order.length - 1) {
+        order.push(order.splice(i, 1)[0]);
+        stack();
+      }
+    }, true);
+  }
+  stack();
 })();
