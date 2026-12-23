@@ -282,6 +282,11 @@ type Server struct {
 	ft8Saved       *ft8SavedState     // frequency/mode from before the FT8 button, for ft8RestoreRadioMode; nil = nothing to restore
 	ft8LocatorSave func(string) error // persists the own-station locator (SetFT8LocatorStore), nil before it's wired
 	ft8CtySave     func([]byte) error // persists an uploaded country DB (SetFT8CtyStore), nil before it's wired
+	ft8Call        string             // own station's call sign for FT8 TX (ft8tx.go), guarded by ft8Mu like the rest of this group
+	ft8CallSave    func(string) error // persists ft8Call (SetFT8CallStore), nil before it's wired
+
+	ft8tx             ft8TxSession       // FT8 transmit: the running CQ or contact (ft8tx.go)
+	ft8TxSettingsSave func([]byte) error // persists ft8tx.settings (SetFT8TxSettingsStore), nil before it's wired
 
 	dxMu        sync.Mutex // dxspot.go: guards dxLog/dxSeq
 	dxLog       []dxSpotEntry
@@ -391,7 +396,11 @@ func (s *Server) TXAudioActive() bool {
 // and waterfall (band scope) hub.
 func New(h *hub.Hub, st *state.State, controls Controls, audioHubs AudioHubs, txAudio TXAudio, waterfall *hub.Hub) *Server {
 	s := &Server{hub: h, state: st, controls: controls, audio: audioHubs, txAudio: txAudio, waterfall: waterfall, clients: map[uint64]*clientInfo{}, ft8: ft8dec.New()}
-	s.ft8.OnSlot = s.pushFT8
+	s.ft8tx.settings = defaultFt8TxSettings()
+	s.ft8.OnSlot = func(sl ft8dec.Slot) {
+		s.pushFT8(sl)
+		s.ft8TxOnSlot(sl)
+	}
 	return s
 }
 
@@ -454,6 +463,14 @@ type clientMessage struct {
 	Channel    int     `json:"channel"` // voiceMsgControl/setVoiceMsgRepeat/setVoiceMsgName: 1-6
 	Name       string  `json:"name"`    // setVoiceMsgName: the new channel name, up to 30 characters
 	Backend    string  `json:"backend"` // setAmpBackend: "spe" or "rf2k"
+	Call       string  `json:"call"`    // ft8Reply: the call sign to answer
+	Grid       string  `json:"grid"`    // ft8Reply: the locator the CQ carried (may be empty, a report was sent instead)
+	AudioHz    int     `json:"audioHz"` // ft8Reply: the audio frequency (Hz, within the passband) of the CQ answered -- ft8tx.go, not Hz (the radio's own frequency)
+	Slot       int64   `json:"slot"`    // ft8Reply: the slot index (unix seconds / 15) the CQ was heard in
+	Tries      int     `json:"tries"`   // ft8Cq/ft8Reply: repeats before giving up without an answer (this browser's own choice)
+	CqMax      int     `json:"cqMax"`   // ft8Cq: CQ calls before giving up
+	Order      string  `json:"order"`   // ft8Cq: "first" = whoever called first goes first, else the strongest signal
+	Comment    string  `json:"comment"` // ft8Cq/ft8Reply: ADIF COMMENT for the contacts of this session ("" = the configured default)
 }
 
 // rxTrimTotal counts the browser-side RX audio buffer cuts reported by all
@@ -511,6 +528,16 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 
 	if !txOK && (msg.Type == "setTX" || msg.Type == "setTune") {
 		log.Printf("web: %s ignored: client %s has no TX access", msg.Type, remote)
+		return
+	}
+	// A manual PTT/TUNE must not cut into a running FT8 CQ or contact (the
+	// transmit lock ft8TxStart itself already enforces the other direction).
+	if msg.Type == "setTX" && msg.Enabled && s.ft8TxActive() {
+		log.Printf("web: setTX ignored: client %s, an FT8 session is transmitting", remote)
+		return
+	}
+	if msg.Type == "setTune" && s.ft8TxActive() {
+		log.Printf("web: setTune ignored: client %s, an FT8 session is transmitting", remote)
 		return
 	}
 
@@ -583,6 +610,16 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 			}
 		}
 		s.hub.Broadcast(s.ft8StatePayload())
+		return
+	case "ft8Cq", "ft8Reply":
+		if !txOK {
+			log.Printf("web: %s ignored: client %s has no TX access", msg.Type, remote)
+			return
+		}
+		s.ft8TxStart(id, errCh, strings.TrimPrefix(strings.ToLower(msg.Type), "ft8"), msg)
+		return
+	case "ft8Halt":
+		s.ft8TxHalt(id, adminOK, "abgebrochen")
 		return
 	case "rxTrim":
 		// The browser's RX audio ring buffer dropped its oldest samples because
@@ -909,8 +946,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/auth/logout", handleLogout)
 	mux.HandleFunc("/api/users", requireAdmin(handleUsers))
 	mux.HandleFunc("/api/login-message", requireAdmin(handleLoginMessage))
+	mux.HandleFunc("/api/window-title", requireAdmin(handleWindowTitle))
 	mux.HandleFunc("/api/chat-enabled", requireAdmin(s.handleChatEnabled))
 	mux.HandleFunc("/api/ft8-cty", requireAdmin(s.handleFT8Cty))
+	mux.HandleFunc("/api/ft8tx", adminWrite(s.handleFt8Tx))
+	mux.HandleFunc("/api/ft8tx/call", requireAuth(s.handleFt8Call))
+	mux.HandleFunc("/api/ft8tx/log", requireAuth(s.handleFt8Log))
+	mux.HandleFunc("/api/ft8tx/log-clear", requireAdmin(s.handleFt8LogClear))
+	mux.HandleFunc("/api/ft8tx/worked", requireAuth(s.handleFt8Worked))
 	mux.HandleFunc("/debug-ws", handleDebugWS)
 	return mux
 }
@@ -1171,6 +1214,7 @@ func (s *Server) removeClient(id uint64) {
 	s.setClientAudioScope(id, false)
 	s.chatForget(id)
 	s.chatLeave(id)
+	s.ft8TxClientGone(id)
 	s.clientsMu.Lock()
 	delete(s.clients, id)
 	empty := len(s.clients) == 0
@@ -1319,6 +1363,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	_ = conn.WriteMessage(websocket.TextMessage, s.chatHistoryPayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.ft8StatePayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.ft8HistoryPayload())
+	_ = conn.WriteMessage(websocket.TextMessage, s.ft8TxMsg())
 	_ = conn.WriteMessage(websocket.TextMessage, s.dxClusterStatePayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.dxSpotHistoryPayload())
 	_ = conn.WriteMessage(websocket.TextMessage, s.markersPayload())

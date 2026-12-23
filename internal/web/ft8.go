@@ -211,6 +211,10 @@ type ft8SlotJSON struct {
 	Time  string        `json:"time"`
 	Ms    int           `json:"ms"`
 	Lines []ft8dec.Line `json:"lines"`
+	// Slot: unix seconds / 15 of this slot -- added for ft8tx.go's "double
+	// click a CQ line to answer it" (window.hamrcFt8Reply), which needs to
+	// tell the server which kind of slot (even/odd) the CQ was heard in.
+	Slot int64 `json:"slot"`
 }
 
 func ft8SlotPayload(sl ft8dec.Slot) ft8SlotJSON {
@@ -218,7 +222,7 @@ func ft8SlotPayload(sl ft8dec.Slot) ft8SlotJSON {
 	if lines == nil {
 		lines = []ft8dec.Line{} // an empty slot still marshals as [] , not null -- the browser shows "0 decoded" either way
 	}
-	return ft8SlotJSON{Time: sl.Time.Format("15:04:05"), Ms: sl.DecodeMs, Lines: lines}
+	return ft8SlotJSON{Time: sl.Time.Format("15:04:05"), Ms: sl.DecodeMs, Lines: lines, Slot: sl.Time.Unix() / ft8SlotSecs}
 }
 
 // pushFT8 sends the decoded messages of one FT8 slot (also an empty one: the

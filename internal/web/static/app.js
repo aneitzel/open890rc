@@ -7381,6 +7381,22 @@ function connect() {
       ft8Add(data);
       return;
     }
+    // FT8 TX (ft8tx.js, Nutzer-Wunsch 2026-12-23): the session state, a
+    // refused CQ/reply (wrong settings, somebody else sending, ...) and a
+    // completed contact (broadcast to everyone with the owner's connection
+    // id -- ft8tx.js itself only reacts when that id is this browser's own).
+    if (data.type === "ft8tx") {
+      window.hamrcFt8TxMsg?.(data);
+      return;
+    }
+    if (data.type === "ft8txError") {
+      window.hamrcFt8TxError?.(data.text || "");
+      return;
+    }
+    if (data.type === "ft8worked") {
+      if (data.ownerId === myClientId) window.hamrcFt8WorkedAdd?.(data.call);
+      return;
+    }
     if (data.type === "dxClusterState") {
       dxApplyClusterState(data);
       return;
@@ -7989,6 +8005,32 @@ const ft8CountEl = document.getElementById("ft8-count");
 const FT8_POS_KEY = "open890rc.ft8Pos";
 const FT8_SIZE_KEY = "open890rc.ft8Size";
 let ft8On = false;
+// "Nur CQ" filter (Nutzer-Wunsch 2026-12-23): hides every line that is neither a CQ call nor
+// one of this browser's own transmissions -- own TX lines stay visible regardless of the
+// filter ("eigene Aussendungen sollen IMMER zu sehen sein"), enforced in ft8Render below, not
+// by this flag alone.
+const FT8_CQ_ONLY_KEY = "open890rc.ft8CqOnly";
+let ft8CqOnly = false;
+try {
+  ft8CqOnly = localStorage.getItem(FT8_CQ_ONLY_KEY) === "1";
+} catch (e) {
+  // default: off
+}
+const ft8CqFilterButton = document.getElementById("ft8-cq-filter");
+function ft8ApplyCqFilterButton() {
+  ft8CqFilterButton.classList.toggle("active", ft8CqOnly);
+}
+ft8ApplyCqFilterButton();
+ft8CqFilterButton.addEventListener("click", () => {
+  ft8CqOnly = !ft8CqOnly;
+  try {
+    localStorage.setItem(FT8_CQ_ONLY_KEY, ft8CqOnly ? "1" : "0");
+  } catch (e) {
+    // the filter still works this session, just won't persist
+  }
+  ft8ApplyCqFilterButton();
+  ft8Render();
+});
 // What the log holds (the last 300 rows, same budget as the server's own
 // history): slot notes and decoded lines in the order they came.
 const ft8Rows = [];
@@ -8038,9 +8080,23 @@ function ft8CellText(id, l) {
       return "";
   }
 }
+// Shared by ft8LineEl (styling/double-click) and the CQ filter toggle (ft8CqOnly) below, so
+// both agree on what counts as a CQ call.
+const ft8IsCQLine = (l) => /^CQ\b/.test(l.text);
 function ft8LineEl(l) {
   const d = document.createElement("div");
-  d.className = "ft8-line" + (/^CQ\b/.test(l.text) ? " cq" : "");
+  // cq/worked (ft8tx.js, Nutzer-Wunsch 2026-12-23): worked stations use
+  // window.hamrcFt8Worked (this browser's own log, loaded once per decoder
+  // start) rather than the l.call field alone matching some fixed list.
+  // "tx": one of our own transmitted lines (ft8dec.Line's TX field), shown
+  // in the list like any other but never double-click-answerable.
+  const isCQ = ft8IsCQLine(l);
+  const isWorked = !!(l.call && window.hamrcFt8Worked && window.hamrcFt8Worked(l.call));
+  d.className = "ft8-line" + (isCQ ? " cq" : "") + (isWorked ? " worked" : "") + (l.tx ? " tx" : "");
+  if (isCQ && !l.tx) {
+    d.classList.add("answerable");
+    d.addEventListener("dblclick", () => window.hamrcFt8Reply?.(l));
+  }
   // columns: SNR, Hz (audio offset within the passband), the message itself,
   // country of the sender (cty.dat, server-side), distance from the own
   // locator (FT8 settings, long press on the FT8 button) - 0/unknown shows
@@ -8083,10 +8139,23 @@ function ft8Cmp(a, b) {
   const c = s.text ? va.localeCompare(vb, "de") : va - vb;
   return c * s.first * ft8Sort.dir;
 }
+// "Nur CQ" (ft8CqOnly): a line passes if the filter is off, it's a CQ call, one of this
+// browser's own transmissions, or from the station of a currently running QSO (ft8tx.js's
+// window.hamrcFt8TxPeer) -- all three stay visible regardless of the filter ("eigene
+// Aussendungen" and "Zeilen die für ein laufendes QSO relevant sind" sollen IMMER zu sehen
+// sein, Nutzer-Wunsch 2026-12-23).
+const ft8PassesCqFilter = (l) => {
+  if (!ft8CqOnly || l.tx || ft8IsCQLine(l)) return true;
+  const peer = window.hamrcFt8TxPeer?.();
+  return !!(peer && l.call && l.call.toUpperCase() === peer.toUpperCase());
+};
 function ft8Render() {
   const frag = document.createDocumentFragment();
   if (ft8Sort.col) {
-    let lines = ft8Rows.filter((r) => r.line).map((r) => r.line);
+    let lines = ft8Rows
+      .filter((r) => r.line)
+      .map((r) => r.line)
+      .filter(ft8PassesCqFilter);
     if (FT8_SORT[ft8Sort.col].dedupe) {
       // sorted by SNR, country or distance: the same station with the same
       // value is shown once (the latest) - otherwise one station heard many
@@ -8104,7 +8173,7 @@ function ft8Render() {
   } else {
     for (const r of ft8Rows) {
       if (r.line) {
-        frag.appendChild(ft8LineEl(r.line));
+        if (ft8PassesCqFilter(r.line)) frag.appendChild(ft8LineEl(r.line));
       } else {
         const d = document.createElement("div");
         d.className = "ft8-note";
@@ -8264,7 +8333,9 @@ const ft8StatusEl = document.getElementById("ft8-status");
 function ft8PushSlot(msg) {
   if (ft8Rows.length === 1 && ft8Rows[0].note && ft8Rows[0].note.startsWith("Warte auf")) ft8Rows.length = 0;
   if (ft8StatusEl) ft8StatusEl.textContent = `${msg.lines.length} dekodiert (${(msg.ms / 1000).toFixed(1)} s)`;
-  for (const l of msg.lines) ft8Rows.push({ line: l });
+  // msg.slot (unix seconds / 15) is attached to each line, not just the row: ft8tx.js's
+  // double-click-to-reply (window.hamrcFt8Reply) needs it per line, same as hz/call/text.
+  for (const l of msg.lines) ft8Rows.push({ line: { ...l, slot: msg.slot } });
   if (ft8Rows.length > 300) ft8Rows.splice(0, ft8Rows.length - 300);
 }
 function ft8Add(msg) {
@@ -8346,7 +8417,7 @@ function ft8DragHandle(el) {
   let moved = false;
   let down = false;
   el.addEventListener("pointerdown", (e) => {
-    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".header-opacity-slider")) return;
+    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".header-opacity-slider") || e.target.closest("#ft8-cq-filter")) return;
     down = true;
     moved = false;
     sx = e.clientX;
@@ -8485,6 +8556,7 @@ function openFt8Settings() {
   ft8CtyStatusEl.textContent = "";
   ft8CtyStatusEl.classList.remove("error");
   ft8SettingsOverlay.hidden = false;
+  window.hamrcFt8SettingsOpened?.(); // ft8tx.js: loads the TX settings/call sign/colors into the newly added fields
 }
 onLongPress(ft8Button, openFt8Settings);
 document.getElementById("ft8-settings-close").addEventListener("click", () => {
@@ -9578,6 +9650,13 @@ function setLoginIntro(text) {
   );
 }
 
+// Browser window/tab title (Nutzer-Wunsch 2026-12-23: "Browserfenster Name anpassbar machen"),
+// ported from open705's own /api/title. Captured here, before initAuth() (further below) can
+// ever overwrite it, so the built-in default ("Open890RC vX.Y.Z") only ever needs to live in
+// this page's own <title> tag -- not duplicated as a second hardcoded string here. Applies to
+// every browser (not just this one), same as the login message.
+const DEFAULT_WINDOW_TITLE = document.title;
+
 // User management (admin = local network)
 const usersList = document.getElementById("users-list");
 const usersStatus = document.getElementById("users-status");
@@ -9627,6 +9706,32 @@ async function refreshUsers() {
     setUsersStatus(err.message, true);
   }
 }
+
+const winTitleInput = document.getElementById("win-title-input");
+const winTitleStatus = document.getElementById("win-title-status");
+function setWinTitleStatus(text, isError) {
+  winTitleStatus.textContent = text;
+  winTitleStatus.classList.toggle("error", !!isError);
+}
+async function loadWindowTitle() {
+  try {
+    const { title } = await usersCall("GET", "/api/window-title");
+    winTitleInput.value = title || DEFAULT_WINDOW_TITLE;
+  } catch (err) {
+    setUsersStatus(err.message, true);
+  }
+}
+document.getElementById("win-title-save").addEventListener("click", async () => {
+  try {
+    const text = winTitleInput.value.trim();
+    await usersCall("POST", "/api/window-title", { title: text === DEFAULT_WINDOW_TITLE ? "" : text });
+    setWinTitleStatus("gespeichert", false);
+    document.title = text || DEFAULT_WINDOW_TITLE; // this browser's own tab, immediately -- others pick it up on their own next load/initAuth
+  } catch (err) {
+    setWinTitleStatus(err.message, true);
+  }
+});
+winTitleInput.addEventListener("input", () => setWinTitleStatus("", false));
 
 const loginMsgInput = document.getElementById("login-msg-input");
 const loginMsgStatus = document.getElementById("login-msg-status");
@@ -9800,6 +9905,7 @@ function applyAdminUi(isAdmin, hasPa, hasTx) {
   if (lastState) applyState(lastState);
   setupButton.hidden = !isAdmin;
   chatApplyAdmin(isAdmin);
+  window.hamrcIsAdmin = !!isAdmin; // ft8tx.js: the TX settings (Sendepegel etc.) and the whole log are admin only
 }
 async function initAuth() {
   let status = { loginRequired: false, admin: false };
@@ -9810,6 +9916,7 @@ async function initAuth() {
   }
   applyAdminUi(status.admin, status.pa, status.tx);
   if (status.loginMessage) setLoginIntro(status.loginMessage);
+  if (status.windowTitle) document.title = status.windowTitle; // "" (never set, or reset to default) leaves the <title> tag's own built-in default untouched
   if (status.loginRequired) showLogin();
   else {
     startWaterfallAfterAuth();
@@ -9841,6 +9948,8 @@ function showOverlayTab(name) {
   if (name === "users") {
     setUsersStatus("", false);
     refreshUsers();
+    setWinTitleStatus("", false);
+    loadWindowTitle();
     setLoginMsgStatus("", false);
     loadLoginMessage();
   }

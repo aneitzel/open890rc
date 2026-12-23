@@ -5072,6 +5072,39 @@ func main() {
 			return cfgStore.Write("ft8", data)
 		},
 	)
+	// FT8 own station call sign for TX (Nutzer-Wunsch 2026-12-23, "Das Call
+	// soll man oben in den settings auch eingeben können") -- its own section
+	// (not folded into "ft8" above: config.Store.Write replaces a section's
+	// whole JSON blob, writing the locator and the call sign into the same
+	// one from two different save callbacks would have each one clobber the
+	// other's most recent value).
+	srv.SetFT8CallStore(
+		func() (string, bool) {
+			data, ok := cfgStore.Read("ft8call")
+			if !ok {
+				return "", false
+			}
+			var c struct {
+				Call string `json:"call"`
+			}
+			if json.Unmarshal(data, &c) != nil || c.Call == "" {
+				return "", false
+			}
+			return c.Call, true
+		},
+		func(call string) error {
+			data, _ := json.Marshal(struct {
+				Call string `json:"call"`
+			}{call})
+			return cfgStore.Write("ft8call", data)
+		},
+	)
+	// FT8 TX settings (Sendepegel/Zeitversatz/Wiederholungen/Anzahl CQ), admin
+	// only, same reasoning as the separate section above.
+	srv.SetFT8TxSettingsStore(
+		func() ([]byte, bool) { return cfgStore.Read("ft8tx") },
+		func(data []byte) error { return cfgStore.Write("ft8tx", data) },
+	)
 	// An uploaded FT8 country DB (Nutzer-Wunsch 2026-11-30: "soll einen
 	// Neustart überleben, im gleichen Verzeichnis wie open890rc") -- a plain
 	// file next to open890rc-config.json/-users.json/-cert.pem etc. (not a

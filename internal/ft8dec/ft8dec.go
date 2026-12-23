@@ -37,6 +37,8 @@ type Line struct {
 	// Km: distance from the own locator to the sender (square middle, so only to about 100 km) when the own locator is set and the
 	// sender's locator is known (from this message or an earlier one); 0 = unknown.
 	Km int `json:"km,omitempty"`
+	// TX: a message of our own transmitter (not decoded: the list shows it between the received ones) -- ft8tx.go.
+	TX bool `json:"tx,omitempty"`
 }
 
 // Slot is the result of one 15 s slot.
@@ -61,6 +63,9 @@ type Decoder struct {
 	dec       *ft8.Decoder
 	locator   string            // own locator for the distances
 	grids     map[string]string // last locator heard per call sign (kept while the decoder runs)
+	txSlots   map[int64]bool    // slots in which the own transmitter was on: they are not decoded (QuickDecode, finishLocked) -- ft8tx.go
+	quick     *ft8.Decoder      // decoder of the early look at the running slot (QuickDecode)
+	quickKey  [2]int            // its frequency window
 }
 
 func New() *Decoder { return &Decoder{} }
@@ -174,6 +179,10 @@ func (d *Decoder) finishLocked() {
 	buf, start := d.buf, d.slotStart
 	d.collect = false
 	d.buf = nil
+	if d.txSlots[start.Unix()/slotSeconds] { // the own transmission was in this slot: nothing to hear
+		delete(d.txSlots, start.Unix()/slotSeconds)
+		return
+	}
 	if d.busy {
 		log.Printf("ft8: slot %s skipped, the previous one is still being decoded", start.Format("15:04:05"))
 		return

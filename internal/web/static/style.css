@@ -5051,6 +5051,24 @@ main.controls-off .slider::-moz-range-thumb {
   outline: none;
   border-color: var(--accent);
 }
+/* "Browserfenster Name" (Benutzer tab, Nutzer-Wunsch 2026-12-23): same row/label styling as
+   the login message above, just a single-line input instead of a 4-line textarea. */
+.login-msg-label input[type="text"] {
+  width: calc(280px - 3rem);
+  max-width: 100%;
+  box-sizing: border-box;
+  background: var(--bg);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  color: var(--accent);
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.login-msg-label input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent);
+}
 .login-msg-row + .users-add-actions {
   padding-bottom: 0.9rem;
   margin-bottom: 0.9rem;
@@ -6089,7 +6107,7 @@ main.controls-off #scope-toggle-button.active {
   --ft8-bg-alpha: 0.82;
   min-width: 360px;
   width: min(620px, calc(100vw - 80px));
-  height: 200px;
+  height: 230px; /* a bit taller than before the TX row (ft8tx.js) existed, so the log itself doesn't shrink as much */
   background: rgba(8, 10, 14, var(--ft8-bg-alpha));
 }
 .ft8-log {
@@ -6226,7 +6244,148 @@ main.controls-off #scope-toggle-button.active {
   background: rgba(255, 255, 255, 0.12);
 }
 .ft8-line.cq .txt {
-  color: #f2c94c;
+  color: var(--ft8-cq, #f2c94c);
+}
+/* Worked/answerable (ft8tx.js, Nutzer-Wunsch 2026-12-23): a station already logged this
+   session (own log, any band/mode -- see ft8tx.go's handleFt8Worked) and a CQ line that a
+   double click answers (window.hamrcFt8Reply). Colors are CSS variables so the FT8 settings
+   overlay's two color pickers (#ft8c-cq/#ft8c-worked) can change them live, same mechanism as
+   --ft8-cq above. */
+.ft8-line.worked .txt {
+  color: var(--ft8-worked, #7fd68a);
+}
+.ft8-line.answerable {
+  cursor: pointer;
+}
+/* "Nur CQ" filter pill in the FT8 window's header (Nutzer-Wunsch 2026-12-23), same small-pill
+   look as the FT8 TX buttons below. */
+.ft8-cq-filter-btn {
+  flex: none;
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.6);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.1rem 0.55rem;
+  cursor: pointer;
+}
+.ft8-cq-filter-btn:hover {
+  border-color: rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.85);
+}
+.ft8-cq-filter-btn.active {
+  background: rgba(242, 201, 76, 0.18);
+  border-color: var(--ft8-cq, #f2c94c);
+  color: var(--ft8-cq, #f2c94c);
+}
+/* Mouseover on an answerable CQ line (Nutzer-Wunsch 2026-12-23): a dezent background tint, so
+   it's clear a double click does something here without disturbing a dense list of
+   simultaneous CQ calls. */
+.ft8-line.answerable:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+}
+.ft8-line.tx .txt {
+  color: rgba(255, 255, 255, 0.95);
+  font-weight: 600;
+}
+/* FT8 transmit row (ft8tx.js): CQ/HALT buttons, a status span that grows to fill the rest of
+   the row, and the ADIF log download link styled like the two buttons next to it. */
+.ft8tx-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.6rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.ft8tx-btn {
+  flex: none;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.25rem 0.7rem;
+  cursor: pointer;
+  text-decoration: none;
+}
+.ft8tx-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ft8tx-btn:not(:disabled):hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+/* CQ keys the radio (Nutzer-Wunsch 2026-12-23: "CQ soll als sendende Funktion erkennbar
+   sein"), so it reads as a send action even before it's actually running (.lit below,
+   unchanged, is the stronger/different "currently calling" state once a CQ session is live).
+   Colored with --ft8-cq -- the same variable the CQ color picker (#ft8c-cq) and the CQ log
+   lines already use (Nutzer-Wunsch 2026-12-23: "soll die Farbe bekommen welche für CQ
+   eingestellt wurde in settings"), not a fixed color of its own. */
+#ft8-cq:not(:disabled) {
+  background: color-mix(in srgb, var(--ft8-cq, #f2c94c) 18%, transparent);
+  border-color: color-mix(in srgb, var(--ft8-cq, #f2c94c) 65%, transparent);
+  color: var(--ft8-cq, #f2c94c);
+}
+#ft8-cq.lit {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1a1200;
+}
+.ft8tx-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.55);
+}
+.ft8tx-info.tx {
+  color: #ff4040;
+}
+.ft8tx-info.err {
+  color: var(--accent);
+}
+/* The big TX button in FT8 CQ mode (ft8tx.js toggles these body classes): its own ".active"
+   red-glow styling (paintTxButton in app.js, unchanged) already reflects real transmission
+   (currentTX, driven by the server's SetTX just like any other TX), so only the ready/not-ready
+   look needs a hook here -- dimmed while CQ is not currently possible (not connected, decoder
+   off, or somebody else's session running). */
+body.ft8cq:not(.ft8cq-ready) #tx-button,
+body.ft8cq:not(.ft8cq-ready) #tx-area-button {
+  opacity: 0.5;
+}
+/* FT8 settings overlay additions (ft8tx.js/index.html, Nutzer-Wunsch 2026-12-23): Call+Locator
+   and Wiederholungen+Anzahl CQ sit side by side (screenshot), the admin-only TX section and the
+   log/comment section are plain blocks, hidden entirely for non-admins. */
+.ft8-settings-panel {
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+.ft8-row2 {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-end;
+}
+.ft8-row2 label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ft8s-section {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 0.5rem;
+  margin-top: 0.3rem;
+}
+/* Abstand zum Schliessen-Button (Nutzer-Report, Screenshot 2026-12-23): der Log-löschen-Button
+   ist das letzte Element vor #ft8s-msg/.overlay-actions und sass ohne das direkt darüber. */
+#ft8-log-clear {
+  margin-bottom: 0.75rem;
 }
 .ft8-note {
   color: rgba(255, 255, 255, 0.45);

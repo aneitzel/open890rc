@@ -27,7 +27,7 @@
      github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css?v=1.2.0-15">
+<link rel="stylesheet" href="style.css?v=1.2.0-30">
 </head>
 <body>
 <!-- See .top-edge in style.css for what this is and why. -->
@@ -662,6 +662,10 @@
         <div id="ft8-head" class="chat-head">
           <span class="chat-title">FT8</span>
           <span id="ft8-status" class="chat-online"></span>
+          <!-- "Nur CQ" Filter (Nutzer-Wunsch 2026-12-23): blendet alles ausser CQ-Rufen aus
+               der Liste aus -- eigene Aussendungen und die Zeilen eines laufenden QSOs bleiben
+               dabei IMMER sichtbar (app.js's ft8PassesCqFilter), unabhängig vom Filter. -->
+          <button type="button" id="ft8-cq-filter" class="ft8-cq-filter-btn" title="Nur CQ-Rufe anzeigen (eigene Aussendungen und ein laufendes QSO bleiben immer sichtbar)">Filter CQ</button>
           <div class="level-slider header-opacity-slider" data-i18n-title title="Transparenz">
             <div class="level-slider-track"></div>
             <div class="level-slider-fill" id="ft8-opacity-fill"></div>
@@ -680,6 +684,17 @@
              spreadsheet convention. -->
         <div id="ft8-cols" class="ft8-cols"></div>
         <div id="ft8-log" class="chat-log ft8-log"></div>
+        <!-- FT8 transmit (Nutzer-Wunsch 2026-12-23, ft8tx.js): CQ starts calling CQ, HALT stops
+             the running CQ/contact (own, or an admin's "abort somebody else's" -- see
+             handleClientMessage's ft8Halt case), a double click on a CQ line in the list above
+             answers it. The big TX button becomes CQ/HALT too while the decoder is on, same
+             behaviour as open705's own FT8 CQ mode. -->
+        <div id="ft8-tx" class="ft8tx-row">
+          <button id="ft8-cq" type="button" class="ft8tx-btn" title="CQ rufen (Doppelklick auf eine CQ-Zeile der Liste antwortet darauf)">CQ</button>
+          <button id="ft8-halt" type="button" class="ft8tx-btn" disabled title="Senden und Kontakt abbrechen">HALT</button>
+          <span id="ft8-txinfo" class="ft8tx-info"></span>
+          <a id="ft8-adif" class="ft8tx-btn" href="/api/ft8tx/log" download="open890rc-ft8.adi" title="ADIF-Log herunterladen">LOG</a>
+        </div>
       </div>
     </div>
     <!-- DX cluster spot feed window (Nutzer-Wunsch 2026-12-04), same small-pill/
@@ -927,6 +942,19 @@
     </label>
     </div>
     <div class="overlay-tabpanel" data-tab="users" hidden>
+      <!-- Browser window/tab title (Nutzer-Wunsch 2026-12-23: "Browserfenster Name
+           anpassbar machen", ported from open705's own /api/title) -- empty = the
+           built-in default "Open890RC vX.Y.Z" from this page's own <title> tag.
+           Gilt für alle (nicht nur diesen Browser), wie die Login-Nachricht. -->
+      <div class="login-msg-row">
+        <label class="login-msg-label">Browserfenster Name (max. 60 Zeichen):
+          <input type="text" id="win-title-input" maxlength="60" spellcheck="false">
+        </label>
+      </div>
+      <div class="users-add-actions">
+        <button type="button" id="win-title-save">speichern</button>
+        <span class="login-msg-status" id="win-title-status"></span>
+      </div>
       <div class="overlay-caption">Benutzeranmeldung für Anwender ausserhalb des lokalen LAN</div>
       <div class="login-msg-row">
         <label class="login-msg-label">Login Nachricht:
@@ -1362,18 +1390,95 @@
      Upload, nur im Arbeitsspeicher des laufenden Prozesses - ein Neustart
      geht wieder auf die eingebaute Datei zurück, siehe ReloadCountryData). -->
 <div id="ft8-settings-overlay" class="overlay" hidden>
-  <div class="overlay-panel">
+  <div class="overlay-panel ft8-settings-panel">
     <h2>FT8 Einstellungen</h2>
-    <label>
-      <span>Eigener Locator</span>
-      <input type="text" id="ft8-locator-input" maxlength="6" placeholder="z.B. JN47" autocapitalize="characters" autocomplete="off" spellcheck="false">
-    </label>
-    <label title="cty.dat-Format (Amateur Radio Country Files von AD1C) - wird gespeichert (open890rc-cty.dat, gleiches Verzeichnis wie open890rc) und übersteht einen Neustart des Servers">
-      <span>Länder-DB importieren</span>
-      <input type="file" id="ft8-cty-file" accept=".dat,.txt,text/plain">
-    </label>
-    <div class="ft8-cty-hint">Datei: cty.dat von <a href="https://www.country-files.com/" target="_blank" rel="noopener">country-files.com</a></div>
-    <div id="ft8-cty-status" class="overlay-status"></div>
+    <!-- Call + Locator (Nutzer-Wunsch 2026-12-23: "Das Call soll man oben in den settings auch
+         eingeben können. Links vom locator") -- both global (every browser's settings window
+         shows the same value, same as the decoder's locator always was), set via their own
+         endpoints (/api/ft8tx/call, setFt8Locator over the WS) by any logged-in operator, not
+         just admins: unlike the TX level/delay below neither risks a bad signal on the air. -->
+    <div class="ft8-row2">
+      <label>
+        <span>Call</span>
+        <input type="text" id="ft8-call-input" maxlength="10" placeholder="z.B. HB9XYZ" autocapitalize="characters" autocomplete="off" spellcheck="false">
+      </label>
+      <label>
+        <span>Locator</span>
+        <input type="text" id="ft8-locator-input" maxlength="6" placeholder="z.B. JN47" autocapitalize="characters" autocomplete="off" spellcheck="false">
+      </label>
+    </div>
+    <!-- TX settings (ft8tx.js, ported from open705): Sendepegel and the country DB import are
+         admin-only (hidden entirely for everybody else, same reasoning as open705's own
+         ft8s-admin) -- the rest (Ablauf/Farben/Log) is each browser's own choice, kept in
+         localStorage, never sent to the server except along with a CQ/reply. -->
+    <div id="ft8s-admin" class="ft8s-section" hidden>
+      <div class="overlay-caption">Sendeeinstellungen (Admin)</div>
+      <label title="ALC sollte bei FT8 kaum ausschlagen. Eine Hilfestellung ist Sendeleistung voll, ALC nur wenig.">
+        <span>Sendepegel <span id="ft8s-levelv"></span></span>
+        <input type="range" id="ft8s-level" min="0" max="100" step="1" value="60">
+      </label>
+      <label title="cty.dat-Format (Amateur Radio Country Files von AD1C) - wird gespeichert (open890rc-cty.dat, gleiches Verzeichnis wie open890rc) und übersteht einen Neustart des Servers">
+        <span>Länder-DB importieren</span>
+        <input type="file" id="ft8-cty-file" accept=".dat,.txt,text/plain">
+      </label>
+      <div class="ft8-cty-hint">Datei: cty.dat von <a href="https://www.country-files.com/" target="_blank" rel="noopener">country-files.com</a></div>
+      <div id="ft8-cty-status" class="overlay-status"></div>
+    </div>
+    <div class="ft8s-section">
+      <div class="overlay-caption">Ablauf</div>
+      <div class="ft8-row2">
+        <label>
+          <span>Wiederholungen</span>
+          <input type="number" id="ft8s-tries" min="2" max="10" step="1" value="5">
+        </label>
+        <label>
+          <span>Anzahl CQ</span>
+          <input type="number" id="ft8s-cqmax" min="1" max="60" step="1" value="10">
+        </label>
+      </div>
+      <label>
+        <span>Anrufer-Reihenfolge</span>
+        <select id="ft8s-order">
+          <option value="snr">Stärkster zuerst</option>
+          <option value="first">Wer zuerst ruft</option>
+        </select>
+      </label>
+      <label>
+        <span>Ton bei erfolgreichem QSO</span>
+        <select id="ft8s-sound">
+          <option value="chime">Dreiklang</option>
+          <option value="bell">Glocke</option>
+          <option value="tada">Tada</option>
+          <option value="ding">Ding</option>
+          <option value="off">Aus</option>
+        </select>
+      </label>
+    </div>
+    <div class="overlay-caption">Farben</div>
+    <div class="ft8-row2">
+      <label>
+        <span>CQ</span>
+        <input type="color" id="ft8c-cq">
+      </label>
+      <label>
+        <span>Bereits gearbeitet</span>
+        <input type="color" id="ft8c-worked">
+      </label>
+      <button type="button" id="ft8c-reset">Standard</button>
+    </div>
+    <div id="ft8s-logsec" class="ft8s-section" hidden>
+      <div class="overlay-caption">Log</div>
+      <label>
+        <span>ADIF Comment</span>
+        <input type="text" id="ft8s-comment" maxlength="100" autocomplete="off" spellcheck="false">
+      </label>
+      <!-- Löscht nur die Einträge des oben eingetragenen Rufzeichens (ft8LogDeleteForCall,
+           Nutzer-Wunsch 2026-12-23: "nur die für den jeweiligen Call ... sonst löscht jemand
+           auch die anderen") -- das Call selbst bestimmt der Server, nicht ein hier editierbares
+           Feld, damit sich kein anderes Rufzeichen eintippen und dessen Log löschen lässt. -->
+      <button type="button" id="ft8-log-clear" class="ft8-log-clear-btn" title="Löscht nur die Log-Einträge des oben eingetragenen Rufzeichens">Log löschen</button>
+    </div>
+    <span id="ft8s-msg" class="overlay-status"></span>
     <div class="overlay-actions">
       <button type="button" id="ft8-settings-close">Schliessen</button>
     </div>
@@ -1742,10 +1847,11 @@
   </div>
 </div>
 
-<script src="i18n.js?v=1.2.0-15"></script>
-<script src="app.js?v=1.2.0-15"></script>
-<script src="audio.js?v=1.2.0-15"></script>
-<script src="waterfall.js?v=1.2.0-15"></script>
-<script src="bandplan.js?v=1.2.0-15"></script>
+<script src="i18n.js?v=1.2.0-30"></script>
+<script src="app.js?v=1.2.0-30"></script>
+<script src="ft8tx.js?v=1.2.0-30"></script>
+<script src="audio.js?v=1.2.0-30"></script>
+<script src="waterfall.js?v=1.2.0-30"></script>
+<script src="bandplan.js?v=1.2.0-30"></script>
 </body>
 </html>

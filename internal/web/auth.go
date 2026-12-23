@@ -55,6 +55,7 @@ type authState struct {
 	noTX     map[string]bool
 	loginMsg string // text above the login fields ("" = default)
 	chatOff  bool   // chat switched off by an admin (default on: a users file without the field keeps the chat)
+	winTitle string // browser window/tab title ("" = the built-in default, see index.html's own <title>)
 	sessions map[string]session
 	fails    map[string]*failState // by client address
 }
@@ -96,6 +97,7 @@ func SetUsersFile(path string) {
 		NoTX    map[string]bool   `json:"noTx"`
 		Login   string            `json:"loginMessage"`
 		ChatOff bool              `json:"chatOff"`
+		Title   string            `json:"windowTitle"`
 	}
 	if err := json.Unmarshal(data, &f); err != nil {
 		log.Printf("auth: parsing %s: %v", path, err)
@@ -118,6 +120,7 @@ func SetUsersFile(path string) {
 	}
 	auth.loginMsg = f.Login
 	auth.chatOff = f.ChatOff
+	auth.winTitle = f.Title
 }
 
 // displayName is the free-text name of a user ("" if none was entered).
@@ -131,7 +134,7 @@ func (a *authState) saveLocked() error {
 	if a.path == "" {
 		return errors.New("no users file configured")
 	}
-	data, err := json.MarshalIndent(map[string]any{"users": a.users, "names": a.names, "admins": a.admins, "pa": a.pas, "noTx": a.noTX, "loginMessage": a.loginMsg, "chatOff": a.chatOff}, "", "  ")
+	data, err := json.MarshalIndent(map[string]any{"users": a.users, "names": a.names, "admins": a.admins, "pa": a.pas, "noTx": a.noTX, "loginMessage": a.loginMsg, "chatOff": a.chatOff, "windowTitle": a.winTitle}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -310,6 +313,25 @@ func requireTX(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// adminWrite: GET/HEAD for any logged-in client (reading something like the
+// FT8 TX settings so its window can show them, even disabled, is not a
+// privileged operation), POST/other admin only -- same custom-header CSRF
+// guard as requireAdmin for the actual change. Nutzer-Wunsch 2026-12-23
+// ("FT8 senden"), ported from open705's own adminWrite.
+func adminWrite(next http.HandlerFunc) http.HandlerFunc {
+	return requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !isAdmin(r) {
+			http.Error(w, "admin only", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Requested-With") != "open890rc" {
+			http.Error(w, "missing header", http.StatusBadRequest)
+			return
+		}
+		next(w, r)
+	})
+}
+
 // requireAdmin: user management is for LAN clients and admin-flagged users. The custom header keeps
 // foreign web pages from triggering these calls (it forces a CORS preflight).
 func requireAdmin(next http.HandlerFunc) http.HandlerFunc {
@@ -338,8 +360,51 @@ func handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	lan := isLAN(r)
 	auth.mu.Lock()
 	msg := auth.loginMsg
+	title := auth.winTitle
 	auth.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"loginRequired": !lan, "admin": isAdmin(r), "pa": hasPA(r), "tx": hasTX(r), "loginMessage": msg})
+	writeJSON(w, http.StatusOK, map[string]any{"loginRequired": !lan, "admin": isAdmin(r), "pa": hasPA(r), "tx": hasTX(r), "loginMessage": msg, "windowTitle": title})
+}
+
+// windowTitle is the custom browser window/tab title ("" = the built-in default).
+func (a *authState) windowTitle() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.winTitle
+}
+
+// handleWindowTitle: GET returns the custom browser window/tab title, POST
+// {title} sets it (empty = back to the built-in default "Open890RC vX.Y.Z").
+// Admin only. Nutzer-Wunsch 2026-12-23 ("Browserfenster Name anpassbar
+// machen"), ported from open705's own /api/title.
+func handleWindowTitle(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"title": auth.windowTitle()})
+	case http.MethodPost:
+		var req struct {
+			Title string `json:"title"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&req); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		t := strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(req.Title))
+		if len([]rune(t)) > 60 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Browserfenster Name: höchstens 60 Zeichen"})
+			return
+		}
+		auth.mu.Lock()
+		auth.winTitle = t
+		err := auth.saveLocked()
+		auth.mu.Unlock()
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Speichern fehlgeschlagen: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }
 
 // handleLoginMessage: GET returns the text shown above the login fields, POST
