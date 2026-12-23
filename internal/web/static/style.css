@@ -3259,8 +3259,6 @@ main [inert] {
   min-height: 0;
   overflow-y: auto;
 }
-/* Same — the "ms" latency details overlay also only has the one close button (2026-10-13). */
-#latency-overlay .overlay-actions { justify-content: center; margin-top: 1.75rem; }
 /* The dual-handle LC/HC slider has no height of its own: leave room for its handles. */
 #filter-lohicut-row { padding-bottom: 0.6rem; }
 
@@ -5114,8 +5112,9 @@ main.controls-off .slider::-moz-range-thumb {
   color: var(--accent);
 }
 
-/* HTTPS tab: one blank line between the heading and the text. */
-.overlay-tabpanel[data-tab="ssl"] .overlay-caption {
+/* HTTPS section (moved from its own tab into Allgemein, 2026-12-22): one blank line between
+   the heading and the text. */
+.ssl-cert-caption {
   margin-bottom: 1.4rem;
 }
 
@@ -5898,6 +5897,24 @@ main.controls-off #scope-toggle-button.active {
     font: inherit;
   }
   .chat-pill:hover { background: rgba(0, 0, 0, 0.65); color: rgba(255, 255, 255, 0.9); }
+  /* Closed chat: a tab fixed to the right edge of the scope (vertical lettering with the
+     number of browsers), only its height (top) can be moved (Nutzer-Wunsch 2026-12-22, ported
+     from open705: "sitzt nun fest im Spektrum rechts als Pille"). */
+  .chat.tab { left: auto; right: 0; bottom: auto; top: 38%; }
+  .chat.tab .chat-pill {
+    writing-mode: vertical-rl;
+    padding: 0.75rem 0.3rem;
+    border-radius: 6px 0 0 6px;
+    border-right: 0;
+    cursor: pointer;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-size: 0.72rem;
+    background: rgba(24, 32, 42, 0.88);
+    color: rgba(255, 255, 255, 0.72);
+    border-color: rgba(120, 170, 210, 0.45);
+  }
+  .chat.tab .chat-pill:hover { background: rgba(34, 46, 60, 0.95); color: #fff; }
   .chat-panel[hidden] { display: none; }
   .chat-panel {
     /* the user drags the bottom right corner to size it (native resize handle, size remembered by initChat) */
@@ -5948,11 +5965,6 @@ main.controls-off #scope-toggle-button.active {
   .chat-clear { display: inline-flex; align-items: center; color: rgba(255, 255, 255, 0.5); }
   .chat-clear:hover { color: #ff6b6b; }
   .chat-clear[hidden] { display: none; }
-  /* Alert sound bell (ported from open705, 2026-12-19): dim + crossed out while muted. */
-  .chat-sound { display: inline-flex; align-items: center; color: rgba(255, 255, 255, 0.5); opacity: 0.85; }
-  .chat-sound .slash { display: none; }
-  .chat-sound.muted { opacity: 0.45; }
-  .chat-sound.muted .slash { display: inline; }
   .chat-log {
     flex: 1 1 110px; /* 110px by default, takes the extra height when the panel is made taller */
     min-height: 40px;

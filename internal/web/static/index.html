@@ -27,7 +27,7 @@
      github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css?v=1.2.0-5">
+<link rel="stylesheet" href="style.css?v=1.2.0-15">
 </head>
 <body>
 <!-- See .top-edge in style.css for what this is and why. -->
@@ -635,11 +635,6 @@
         <div id="chat-head" class="chat-head">
           <span class="chat-title">Online:</span>
           <span id="chat-online" class="chat-online"></span>
-          <!-- Alert sound bell (ported from open705, 2026-12-19): mutes/unmutes the Morse-K
-               "new message" sound, per browser (chatSoundOn in app.js, localStorage). -->
-          <button type="button" id="chat-sound" class="chat-min chat-sound" data-i18n-title title="Hinweiston bei neuer Nachricht: an (Klick: stumm)" aria-label="Hinweiston stumm schalten">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6"/><path d="M9 17v1a3 3 0 0 0 6 0v-1"/><path class="slash" d="M3 3l18 18"/></svg>
-          </button>
           <button type="button" id="chat-clear" class="chat-min chat-clear" title="Gesamten Chat löschen" aria-label="Gesamten Chat löschen" hidden>
             <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M4 4l.6 9.2c0 .5.4.8.9.8h5c.5 0 .9-.3.9-.8L12 4M6.6 6.5v5M9.4 6.5v5"/></svg>
           </button>
@@ -968,8 +963,7 @@
     <div class="overlay-tabs" role="tablist">
       <button type="button" class="overlay-tab active" data-tab="rx">RX</button>
       <button type="button" class="overlay-tab" data-tab="tx">TX (Mic)</button>
-      <button type="button" class="overlay-tab" data-tab="lang" data-i18n>Sprache</button>
-      <button type="button" class="overlay-tab" data-tab="ssl">HTTPS</button>
+      <button type="button" class="overlay-tab" data-tab="lang" data-i18n>Allgemein</button>
       <button type="button" class="overlay-tab" data-tab="about" data-i18n>Info</button>
     </div>
     <div class="overlay-tabpanels">
@@ -1095,9 +1089,28 @@
             <option value="fr">Français</option>
           </select>
         </label>
-      </div>
-      <div class="overlay-tabpanel" data-tab="ssl" hidden>
-        <div class="overlay-caption" data-i18n>HTTPS-Zertifikat</div>
+        <!-- Chat message alert sound (Nutzer-Wunsch 2026-12-22: "hinweiston bei neuer
+             chatnachricht soll immer an sein, der anwender soll aber den ton hierfür
+             auswählen können"; moved here from RX, same request: "tab sprache in Allgemein
+             umbenennen, Ton bei neuer Chat-Nachricht dorthin verschieben") -- always on, only
+             WHICH sound is chosen here. Same four Web Audio synth sounds as open705's FT8
+             QSO-success sound (chatPlaySound in app.js, ported 1:1 from its playQsoSound/
+             note), minus its "off" option since this one is never off. Plays once on change as
+             a preview, same as open705's own ft8s-sound. -->
+        <div class="vfo-key-step-row" data-i18n-title title="Ton bei neuer Nachricht im Chat (nur dieser Browser). Beim Wählen spielt er einmal.">
+          <span data-i18n>Ton bei neuer Chat-Nachricht:</span>
+          <select id="chat-sound-select" aria-label="Chat-Hinweiston">
+            <option value="chime" data-i18n>Dreiklang</option>
+            <option value="bell" data-i18n>Glocke</option>
+            <option value="tada">Ta-da</option>
+            <option value="ding" data-i18n>Aufwärts-Ding</option>
+          </select>
+        </div>
+        <!-- Moved here from its own "HTTPS" tab (Nutzer-Wunsch 2026-12-22: "https zertifikat
+             nach allgemein verschieben in eine eigene sektion HTTPS") -- own section divider,
+             same pattern as "Bei Browser Pufferüberlauf:" in the RX tab. The ssl-* ids/classes
+             are kept as-is (content only moved, nothing renamed). -->
+        <div class="overlay-caption overlay-section-divider ssl-cert-caption" data-i18n>HTTPS-Zertifikat</div>
         <p class="ssl-help" data-i18n>Der Server signiert sein Zertifikat mit einer eigenen CA. Installiert man diese CA einmal auf Handy oder Rechner und vertraut ihr, kommt keine Zertifikatswarnung mehr für diese IP/hostname.</p>
         <p class="ssl-help"><a href="/ca.crt" id="ssl-ca-link" class="ssl-link" data-i18n>CA-Zertifikat laden (open890rc-ca.crt)</a></p>
       </div>
@@ -1204,9 +1217,22 @@
   </form>
 </div>
 
+<!-- Traffic (kB/s) and RX-audio delay (ms) used to be two separate overlays, opened by their
+     own status-bar readout (#audio-bitrate/#audio-latency). Merged into one (Nutzer-Wunsch
+     2026-12-22: "kb und ms overlays in einem zusammenfassen. Oben die ms zeiten, darunter die
+     infos aus kbs") -- either button opens this same overlay now, see app.js. -->
 <div id="traffic-overlay" class="overlay" hidden>
   <div class="overlay-panel">
-    <h2>Traffic / Auslastung</h2>
+    <h2>Traffic / Verzögerung</h2>
+    <div class="overlay-caption">RX-Audio Verzögerung:</div>
+    <table class="latency-table">
+      <tr><td>Puffer im Browser</td><td id="lat-buffer"></td></tr>
+      <tr><td>Ausgabe Browser</td><td id="lat-output"></td></tr>
+      <tr><td>Netzwerk (RTT/2)</td><td id="lat-network"></td></tr>
+      <tr id="lat-decode-row"><td>Opus-Decode</td><td id="lat-decode"></td></tr>
+      <tr class="latency-sum"><td>Summe</td><td id="lat-total"></td></tr>
+    </table>
+    <div class="overlay-caption">Traffic / Auslastung:</div>
     <table class="latency-table">
       <tr><td>Status / Steuerung</td><td id="traf-ctrl"></td></tr>
       <tr><td id="traf-audio-label">RX-Audio</td><td id="traf-audio"></td></tr>
@@ -1220,23 +1246,6 @@
     <div class="client-list" id="client-list"></div>
     <div class="overlay-actions">
       <button type="button" id="traffic-close" class="primary">Schließen</button>
-    </div>
-  </div>
-</div>
-
-<div id="latency-overlay" class="overlay" hidden>
-  <div class="overlay-panel">
-    <h2>RX-Audio Verzögerung</h2>
-    <table class="latency-table">
-      <tr><td>Puffer im Browser</td><td id="lat-buffer"></td></tr>
-      <tr><td>Ausgabe Browser</td><td id="lat-output"></td></tr>
-      <tr><td>Netzwerk (RTT/2)</td><td id="lat-network"></td></tr>
-      <tr id="lat-decode-row"><td>Opus-Decode</td><td id="lat-decode"></td></tr>
-      <tr class="latency-sum"><td>Summe</td><td id="lat-total"></td></tr>
-      <tr><td>RTT zum Server</td><td id="lat-rtt"></td></tr>
-    </table>
-    <div class="overlay-actions">
-      <button type="button" id="latency-close" class="primary">Schließen</button>
     </div>
   </div>
 </div>
@@ -1733,10 +1742,10 @@
   </div>
 </div>
 
-<script src="i18n.js?v=1.2.0-5"></script>
-<script src="app.js?v=1.2.0-5"></script>
-<script src="audio.js?v=1.2.0-5"></script>
-<script src="waterfall.js?v=1.2.0-5"></script>
-<script src="bandplan.js?v=1.2.0-5"></script>
+<script src="i18n.js?v=1.2.0-15"></script>
+<script src="app.js?v=1.2.0-15"></script>
+<script src="audio.js?v=1.2.0-15"></script>
+<script src="waterfall.js?v=1.2.0-15"></script>
+<script src="bandplan.js?v=1.2.0-15"></script>
 </body>
 </html>

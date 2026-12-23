@@ -1857,6 +1857,17 @@
     await ensureMicCapture();
     attachMicToRecording(); // no-op unless a recording is currently running
 
+    // The WebSocket is created first and captured in this local `ws`, which the Opus encoder's
+    // own output callback below closes over -- stopMicStreaming (Nutzer-Wunsch 2026-12-23: "TX
+    // auslösen wenn das audio durch ist, egal wie lange") nulls the module-level micWs out
+    // immediately on release (so handleMicChunk stops accepting anything new right away), but
+    // still needs this callback to keep delivering the encoder's own already-queued output to
+    // the REAL socket while it flushes -- which it can't do if it were reading the now-nulled
+    // micWs instead of this fixed reference to its own session's socket.
+    const ws = new WebSocket(`${wsProto()}://${location.host}/audio-tx-ws?codec=${codec}`);
+    ws.onerror = () => ws.close();
+    micWs = ws;
+
     if (codec === "opus") {
       if (typeof AudioEncoder === "undefined") {
         throw new Error("Opus-Encoding wird von diesem Browser nicht unterstützt");
@@ -1864,10 +1875,10 @@
       micTimestamp = 0;
       micOpusEncoder = new AudioEncoder({
         output: (chunk) => {
-          if (!micWs || micWs.readyState !== WebSocket.OPEN) return;
+          if (ws.readyState !== WebSocket.OPEN) return;
           const buf = new Uint8Array(chunk.byteLength);
           chunk.copyTo(buf);
-          micWs.send(buf);
+          ws.send(buf);
         },
         error: (e) => console.error("audio: mic opus encode error", e),
       });
@@ -1880,24 +1891,47 @@
     } else {
       micOpusEncoder = null;
     }
-
-    micWs = new WebSocket(`${wsProto()}://${location.host}/audio-tx-ws?codec=${codec}`);
-    micWs.onerror = () => micWs.close();
   }
 
-  function stopMicStreaming(forceRelease = false) {
-    if (micOpusEncoder) {
+  // Nutzer-Wunsch 2026-12-23: "können wir [RX] auslösen wenn das audio durch ist? Egal wie
+  // lange ... nun ist es ein fixer wert, unabhängig ob er gebraucht wird oder nicht" -- replaces
+  // an earlier fixed-ms guess (app.js's setTX) with an actual wait for the real thing. The
+  // module-level micWs/micOpusEncoder are cleared to null FIRST, before any awaiting: handleMicChunk
+  // and sendMicFrame both already treat a null micWs as "nothing to send to, drop the audio" (see
+  // their own comments), so no new audio enters the pipeline from this point on, immediately --
+  // exactly like before, just not bundled with the encoder/socket teardown any more. The local
+  // `ws`/`encoder` references keep working with the REAL objects regardless, since
+  // startMicStreaming's own output callback closes over its own `ws`, never the module variable.
+  async function stopMicStreaming(forceRelease = false) {
+    const ws = micWs;
+    const encoder = micOpusEncoder;
+    micWs = null;
+    micOpusEncoder = null;
+    if (!forceRelease) {
+      // forceRelease (radio/connection just went away, or a half-built capture after a failed
+      // start) has nothing worth draining to -- skip straight to closing below.
+      if (encoder) {
+        try {
+          await encoder.flush(); // emits any buffered output through the output callback above
+        } catch {
+          // already closed/errored -- nothing left to flush
+        }
+      }
+      if (ws) {
+        const deadline = performance.now() + 2000; // safety cap against a stuck/dead connection
+        while (ws.bufferedAmount > 0 && ws.readyState === WebSocket.OPEN && performance.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+      }
+    }
+    if (encoder) {
       try {
-        micOpusEncoder.close();
+        encoder.close();
       } catch {
         // already closed
       }
-      micOpusEncoder = null;
     }
-    if (micWs) {
-      micWs.close();
-      micWs = null;
-    }
+    if (ws) ws.close();
     if (micKeepWarm && !forceRelease) {
       // keep the capture chain open, just stop feeding the recording and drop
       // any half-built frame
@@ -2032,7 +2066,7 @@
     micActive = false;
     if (!wasActive) return;
     window.hamrcMuteRx(false);
-    stopMicStreaming();
+    await stopMicStreaming(); // waits for the real audio drain now, see its own comment
     // Releasing the mic alone did NOT fix the reported "RX audio stuck quiet
     // after TX" bug on iPhone (see releaseMicCapture): the RX AudioContext has
     // to be recreated, same as a manual PCM/Opus off/on click.

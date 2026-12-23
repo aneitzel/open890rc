@@ -249,10 +249,14 @@ setInterval(() => {
   trafficEl.textContent = total > 0 ? `${Math.ceil(total)} kB/s` : "";
   if (!trafficOverlay.hidden) updateTrafficOverlay(kbyte);
 }, 1000);
+// Traffic (kB/s) and RX-audio delay (ms) share one overlay now (Nutzer-Wunsch 2026-12-22),
+// opened by either status-bar readout -- updateLatency is defined further below, both must
+// refresh together since either button can be the one that opened it.
 trafficEl.addEventListener("click", () => {
   if (!trafficEl.textContent) return;
   trafficOverlay.hidden = false;
   updateTrafficOverlay(lastTrafficKbyte);
+  updateLatency();
 });
 document.getElementById("traffic-close").addEventListener("click", () => (trafficOverlay.hidden = true));
 trafficOverlay.addEventListener("click", (e) => {
@@ -274,7 +278,6 @@ function formatMs(ms) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} sek` : `${Math.round(ms)} ms`;
 }
 const latencyEl = document.getElementById("audio-latency");
-const latencyOverlay = document.getElementById("latency-overlay");
 function latencyBreakdown() {
   const a = window.hamrcGetAudioLatency && window.hamrcGetAudioLatency();
   if (!a) return null;
@@ -284,7 +287,7 @@ function latencyBreakdown() {
 function updateLatency() {
   const l = latencyBreakdown();
   latencyEl.textContent = l ? formatMs(l.totalMs) : "";
-  if (latencyOverlay.hidden) return;
+  if (trafficOverlay.hidden) return;
   const fmt = (v) => (v === null ? "–" : formatMs(v));
   document.getElementById("lat-buffer").textContent = l ? fmt(l.bufferMs) : "–";
   document.getElementById("lat-output").textContent = l ? fmt(l.outputMs) : "–";
@@ -292,7 +295,6 @@ function updateLatency() {
   document.getElementById("lat-decode-row").hidden = !l || l.mode !== "opus";
   document.getElementById("lat-decode").textContent = l ? fmt(l.decodeMs) : "–"; // null → "–"
   document.getElementById("lat-total").textContent = l ? fmt(l.totalMs) : "–";
-  document.getElementById("lat-rtt").textContent = fmt(latencyRttMs);
 }
 setInterval(updateLatency, 500);
 setInterval(() => send({ type: "ping", t: performance.now() }), 2000);
@@ -302,15 +304,9 @@ window.hamrcOnPong = function (t) {
 };
 latencyEl.addEventListener("click", () => {
   if (!latencyEl.textContent) return;
-  latencyOverlay.hidden = false;
+  trafficOverlay.hidden = false;
   updateLatency();
-});
-document.getElementById("latency-close").addEventListener("click", () => (latencyOverlay.hidden = true));
-latencyOverlay.addEventListener("click", (e) => {
-  if (e.target === latencyOverlay) latencyOverlay.hidden = true;
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") latencyOverlay.hidden = true;
+  updateTrafficOverlay(lastTrafficKbyte);
 });
 
 function send(msg) {
@@ -1607,9 +1603,31 @@ function paintTxButton() {
   for (const b of txButtons) b.classList.toggle("active", on);
   meterTxToggle.classList.toggle("active", on);
 }
+// Releasing TX waits for the ACTUAL mic audio to finish draining through the capture/resampler/
+// Opus-encoder/WebSocket pipeline before the radio is told to go back to RX (Nutzer-Report
+// 2026-12-23: "bei langen TX kann es zu Zeitverzögerungen kommen ... teils bis zu 800ms ...
+// nicht alles audio fertig gesendet, TS890 geht aber schon wieder auf RX"; follow-up,
+// 2026-12-23, after a first fixed-400ms-guess version: "können wir [es] auslösen wenn das audio
+// durch ist? Egal wie lange ... nun ist es ein fixer wert, unabhängig ob er gebraucht wird oder
+// nicht"). Root cause: releasing PTT used to send {type:"setTX",enabled:false} (-> an immediate
+// "RX" CAT command, cmd/open890rc/main.go's SetTX) and call syncMicNow() (-> closes the Opus
+// encoder and the /audio-tx-ws WebSocket, audio.js's stopMicStreaming) in the very same tick --
+// a race against whatever was still draining through that pipeline at that exact moment, which
+// the radio never received because it had already switched to RX. stopMicStreaming (audio.js)
+// now actually waits for its own Opus encoder.flush() and the WebSocket's bufferedAmount to
+// reach 0 before closing anything, and its promise (already returned by
+// window.hamrcSetMicStreaming/syncMicNow, nothing new added there) is awaited here before the
+// CAT command goes out -- so this takes exactly as long as it needs to, never longer, instead of
+// a fixed guess. myTX itself still flips to false immediately below (so a second click/key-press
+// while a release is still draining is treated as a fresh TX request, not a no-op -- see
+// txReleasePending below), but paintTxButton() ORs it with the server-confirmed currentTX, so
+// the button/LED honestly stay lit until the radio actually confirms RX -- exactly as before,
+// just for however long the real drain takes instead of a fixed guess.
+let txReleasePending = false; // a release is draining (currentTX is deliberately still true for it)
 function setTX(enabling) {
   if (enabling && !txAllowed) return; // no TX access (listen-only user) — releasing is always fine
   if (enabling) {
+    txReleasePending = false; // this press supersedes any release still draining from before
     stopActiveTxMsg(); // Nutzer-Wunsch 2026-10-28: pressing TX also stops an active TX MSG
     myTX = true;
     myTXSeenHigh = false;
@@ -1622,24 +1640,35 @@ function setTX(enabling) {
         syncMicNow();
       }
     }, 5100);
-  } else {
-    myTX = false;
+    paintTxButton();
+    if (window.hamrcMuteRx && !(lastState && isCwMode(lastState.mode))) {
+      // Cut RX playback at the click, not only once the radio confirms TX.
+      window.hamrcMuteRx(true);
+      // Safety: if TX never starts (e.g. not connected), un-mute again.
+      setTimeout(() => {
+        if (!currentMicStreaming && window.hamrcMuteRx) window.hamrcMuteRx(false);
+      }, 3000);
+    }
+    send({ type: "setTX", enabled: true });
+    syncMicNow();
+    return;
   }
+  myTX = false;
   paintTxButton();
-  if (enabling && window.hamrcMuteRx && !(lastState && isCwMode(lastState.mode))) {
-    // Cut RX playback at the click, not only once the radio confirms TX.
-    window.hamrcMuteRx(true);
-    // Safety: if TX never starts (e.g. not connected), un-mute again.
-    setTimeout(() => {
-      if (!currentMicStreaming && window.hamrcMuteRx) window.hamrcMuteRx(false);
-    }, 3000);
-  }
-  send({ type: "setTX", enabled: enabling });
-  syncMicNow();
+  txReleasePending = true;
+  Promise.resolve(syncMicNow())
+    .catch((e) => console.error("audio: TX release drain failed", e))
+    .then(() => {
+      txReleasePending = false;
+      if (!myTX) send({ type: "setTX", enabled: false }); // not superseded by a fresh press meanwhile
+    });
 }
 function toggleTX() {
   if (currentTX && !myTX) return; // someone else is transmitting: do not cut in
-  setTX(!currentTX);
+  // A pending release (txReleasePending, see setTX's own comment) means currentTX is still
+  // (deliberately) true even though we already asked to stop -- a second toggle click while
+  // it's still draining must mean "actually, keep going", not "stop again".
+  setTX(txReleasePending ? true : !currentTX);
 }
 // Optional "hold to talk" for the TX button (per browser): TX runs while the button is
 // held, like the T key. Pointer capture keeps the touch on the button even when the
@@ -1658,7 +1687,11 @@ for (const btn of txButtons) {
   btn.addEventListener("pointerdown", (e) => {
     if (!txHoldMode || e.button > 0 || btn.disabled) return;
     e.preventDefault();
-    if ((currentTX && !myTX) || currentTX || pttHeld) return;
+    // A pending release (txReleasePending) leaves currentTX deliberately true for however long
+    // the real audio drain takes after we already released the key -- a quick re-press while
+    // it's still draining must restart TX (superseding the pending release, see setTX's own
+    // comment), not be swallowed by the "currentTX" guard below that exists for every other case.
+    if (!txReleasePending && ((currentTX && !myTX) || currentTX || pttHeld)) return;
     try {
       btn.setPointerCapture(e.pointerId);
     } catch (_) {}
@@ -1764,10 +1797,7 @@ let pttHeld = false; // the key is down and started this TX
 function pttRelease() {
   if (!pttHeld) return;
   pttHeld = false;
-  myTX = false;
-  paintTxButton();
-  send({ type: "setTX", enabled: false }); // also when TX is not confirmed yet
-  syncMicNow();
+  setTX(false); // also when TX is not confirmed yet -- setTX(false) itself handles that fine
 }
 function pttBlocked(e) {
   const t = e.target;
@@ -1800,11 +1830,15 @@ document.addEventListener("keydown", (e) => {
   // started it -- it ignored the user's own toggle choice, mouse and keyboard disagreed.
   if (!txHoldMode) {
     if (currentTX && !myTX) return; // someone else is transmitting: do not cut in
-    setTX(!currentTX);
+    // See toggleTX's own comment: a pending release leaves currentTX deliberately true for a
+    // moment, during which a second press must restart TX, not stop it again.
+    setTX(txReleasePending ? true : !currentTX);
     return;
   }
-  if (pttHeld || currentTX) return;
-  if (lastState && lastState.tx) return;
+  // See the mouse/touch pointerdown handler's own comment: a pending release must not block a
+  // quick re-press the same way an actually-still-transmitting currentTX should.
+  if (pttHeld || (currentTX && !txReleasePending)) return;
+  if (lastState && lastState.tx && !txReleasePending) return;
   pttHeld = true;
   setTX(true);
 });
@@ -7178,10 +7212,9 @@ function applyState(state) {
   // breakpoint change is handled separately (see e.g. chatSyncPhoneRect).
   if (!pillDefaultsSettled) {
     pillDefaultsSettled = true;
-    if (!chatOpen && !chatLoadPos(CHAT_PILL_POS_KEY)) {
-      const d = defaultPillPos(0);
-      if (d) chatPlace(d.x, d.y);
-    }
+    // Chat no longer needs this: closed+desktop is now a fixed tab on the right edge of the
+    // scope (CSS top:38% default, see .chat.tab), not a freely placed 2D pill (Nutzer-Wunsch
+    // 2026-12-22, ported from open705).
     if (!ft8El.hidden && !ft8LoadPos(FT8_POS_KEY)) {
       const d = defaultPillPos(1);
       if (d) ft8Place(d.x, d.y);
@@ -7433,13 +7466,25 @@ let chatAdmin = false; // set by applyAdminUi: admins can delete lines
 let chatLastSeq = 0;
 let chatEnabledByServer = true; // an admin can switch the chat off for everybody ("chatConfig" from the server)
 
-// Alert sound for a new message from somebody else (ported from open705, 2026-12-19): Morse K
-// (dah dit dah, 700 Hz, "go ahead"), built with Web Audio. On by default; the bell button in
-// the header mutes it (remembered per browser). The AudioContext is created on the first click
-// or key press anywhere on the page, since browsers require a user gesture before audio plays.
-const CHAT_SOUND_KEY = "open890rc.chatSound";
-let chatSoundOn = true;
-try { chatSoundOn = localStorage.getItem(CHAT_SOUND_KEY) !== "0"; } catch (e) {}
+// Alert sound for a new message from somebody else (Nutzer-Wunsch 2026-12-22: "soll immer an
+// sein, der anwender soll aber den ton hierfür auswählen können") -- always on, no mute any
+// more (replaces the earlier Morse-K/bell-button version, 2026-12-19); the four sounds
+// themselves (chime/bell/tada/ding) are ported 1:1 from open705's FT8 QSO-success sound
+// (ft8tx.js's note()/playQsoSound), minus its "off" option since this one is never off. The
+// AudioContext is created on the first click or key press anywhere on the page, since browsers
+// require a user gesture before audio plays.
+const CHAT_SOUND_NAME_KEY = "open890rc.chatSoundName";
+const CHAT_SOUNDS = ["chime", "bell", "tada", "ding"];
+function chatSoundName() {
+  // Default "ding" for everyone who hasn't chosen their own yet (Nutzer-Wunsch 2026-12-22:
+  // "aufwärts ding ton soll default sein für alle").
+  try {
+    const v = localStorage.getItem(CHAT_SOUND_NAME_KEY);
+    return CHAT_SOUNDS.includes(v) ? v : "ding";
+  } catch (e) {
+    return "ding";
+  }
+}
 let chatActx = null;
 function chatUnlockAudio() {
   if (!chatActx) {
@@ -7448,42 +7493,62 @@ function chatUnlockAudio() {
   if (chatActx.state === "suspended") chatActx.resume();
 }
 for (const ev of ["pointerdown", "keydown"]) document.addEventListener(ev, chatUnlockAudio, { capture: true });
-function chatPlayK() {
-  if (!chatActx) return; // no gesture yet: the browser would not play it
-  if (chatActx.state === "suspended") chatActx.resume();
-  const unit = 0.07, t0 = chatActx.currentTime + 0.02;
-  let t = t0;
-  for (const len of [3, 1, 3]) {
-    const o = chatActx.createOscillator(), g = chatActx.createGain(), d = len * unit;
-    o.type = "sine";
-    o.frequency.value = 700;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.18, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-    o.connect(g).connect(chatActx.destination);
-    o.start(t);
-    o.stop(t + d + 0.05);
-    t += d + unit;
+// a note: partials = [[multiple of the pitch, level], ...]; the level falls off exponentially (decay per second)
+function chatNote(f, t0, dur, vol, decay, partials, type) {
+  for (const [mult, amp] of partials || [[1, 1]]) {
+    const o = chatActx.createOscillator(), g = chatActx.createGain();
+    o.type = type || "sine";
+    o.frequency.value = f * mult;
+    o.connect(g);
+    g.connect(chatActx.destination);
+    const s = chatActx.currentTime + t0;
+    g.gain.setValueAtTime(0.0001, s);
+    g.gain.linearRampToValueAtTime(vol * amp, s + 0.006);
+    g.gain.setTargetAtTime(0, s + 0.006, 1 / decay);
+    o.start(s);
+    o.stop(s + dur);
   }
 }
-const chatSoundButton = document.getElementById("chat-sound");
-function chatShowSound() {
-  if (!chatSoundButton) return;
-  chatSoundButton.classList.toggle("muted", !chatSoundOn);
-  // Raw German text, not window.t() here: i18n.js's own MutationObserver translates attributes
-  // written by scripts after the page loads (same as the status line), and re-translates them
-  // automatically on a later language switch -- pre-translating once here would leave the title
-  // stuck in whatever language was active at the last click.
-  chatSoundButton.title = chatSoundOn ? "Hinweiston bei neuer Nachricht: an (Klick: stumm)" : "Hinweiston stumm (Klick: Ton an)";
-  chatSoundButton.setAttribute("aria-label", chatSoundOn ? "Hinweiston stumm schalten" : "Hinweiston einschalten");
+function chatPlaySound(name) {
+  if (!CHAT_SOUNDS.includes(name)) return;
+  try {
+    chatActx = chatActx || new (window.AudioContext || window.webkitAudioContext)();
+    if (chatActx.state === "suspended") chatActx.resume();
+    if (name === "chime") {
+      for (const [f, t] of [[784, 0], [988, 0.16], [1175, 0.32]]) chatNote(f, t, 0.55, 0.25, 5); // three rising notes
+    } else if (name === "bell") {
+      const bell = [[1, 1], [2, 0.6], [2.76, 0.5], [5.4, 0.25], [8.93, 0.12]]; // two strokes of a bell
+      chatNote(1319, 0, 2.0, 0.12, 2.6, bell);
+      chatNote(1760, 0.28, 2.0, 0.12, 2.8, bell);
+    } else if (name === "tada") {
+      for (const f of [523, 659, 784]) chatNote(f, 0, 0.22, 0.12, 8, null, "triangle"); // a short chord, then a high one that rings
+      for (const f of [1047, 1319, 1568]) chatNote(f, 0.2, 1.2, 0.12, 3.2, null, "triangle");
+    } else if (name === "ding") {
+      const o = chatActx.createOscillator(), g = chatActx.createGain(); // a quick rise, then one ding with an echo
+      o.connect(g);
+      g.connect(chatActx.destination);
+      const s = chatActx.currentTime;
+      o.frequency.setValueAtTime(600, s);
+      o.frequency.exponentialRampToValueAtTime(1800, s + 0.22);
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.linearRampToValueAtTime(0.18, s + 0.01);
+      g.gain.linearRampToValueAtTime(0.0001, s + 0.23);
+      o.start(s);
+      o.stop(s + 0.25);
+      chatNote(1800, 0.22, 0.9, 0.2, 5.5, [[1, 1], [2, 0.25]]);
+      chatNote(1800, 0.48, 0.9, 0.07, 5.5, [[1, 1], [2, 0.25]]);
+    }
+  } catch (e) {}
 }
-chatShowSound();
-chatSoundButton?.addEventListener("click", () => {
-  chatSoundOn = !chatSoundOn;
-  try { localStorage.setItem(CHAT_SOUND_KEY, chatSoundOn ? "1" : "0"); } catch (e) {}
-  chatShowSound();
-  if (chatSoundOn) { chatUnlockAudio(); chatPlayK(); } // a short sample when switched on
-});
+const chatSoundSelect = document.getElementById("chat-sound-select");
+if (chatSoundSelect) {
+  chatSoundSelect.value = chatSoundName();
+  chatSoundSelect.addEventListener("change", () => {
+    try { localStorage.setItem(CHAT_SOUND_NAME_KEY, chatSoundSelect.value); } catch (e) {}
+    chatUnlockAudio();
+    chatPlaySound(chatSoundSelect.value); // a preview, same as open705's own ft8s-sound
+  });
+}
 // The server echoes every message back to everybody, including the sender: what this browser
 // itself just sent should not make a sound.
 const chatMySent = [];
@@ -7574,7 +7639,7 @@ function chatAdd(e) {
   chatLastSeq = e.seq;
   chatRender(e);
   chatScrollEnd();
-  if (e.kind === "msg" && chatSoundOn && !chatWasMine(e.text)) chatPlayK();
+  if (e.kind === "msg" && !chatWasMine(e.text)) chatPlaySound(chatSoundName());
   // a minimised chat opens again for a message (not for join lines, those are only informative), so none is overlooked
   if (!chatOpen && e.kind === "msg") {
     // phone: the chat takes the waterfall's place, so SPEC goes off (and comes back when the chat is closed)
@@ -7597,15 +7662,11 @@ function chatUpdateOnline() {
   chatCountEl.textContent = names.length ? `· ${names.length}` : "";
   chatOnlineEl.textContent = names.join(", ");
   chatOnlineEl.title = names.join(", ");
-  // desktop: the chat starts minimised and opens only when a client JOINS later (1 -> 2+), so a reload does not
-  // pop it open (the list of a reloading browser can still contain its own old connection) (Nutzer-Wunsch 2026-11-09)
-  if (names.length) {
-    if (!chatPhoneMQ.matches && chatPrevCount > 0 && chatPrevCount < 2 && names.length >= 2 && !chatOpen) {
-      chatOpen = true;
-      chatApplyOpen();
-    }
-    chatPrevCount = names.length;
-  }
+  // A joining browser no longer auto-opens the chat for everybody (Nutzer-Wunsch 2026-12-22,
+  // ported from open705: "a browser that comes does not open the chat: only a message does") --
+  // chatAdd (above) already does that for an actual message. chatPrevCount itself is unused now
+  // but kept (cheap, and some future feature may still want "how many were there last time").
+  if (names.length) chatPrevCount = names.length;
 }
 let chatPrevCount = 0; // number of connected clients at the last list (0 = none seen yet)
 function chatApplyEnabled(enabled) {
@@ -7626,6 +7687,10 @@ function chatApplyOpen() {
   if (!chatOpen && document.activeElement === chatInput) chatInput.blur();
   chatPill.hidden = chatOpen;
   chatEl.classList.toggle("chat-closed", chatPhoneMQ.matches && !chatOpen); // phone: nothing left over the waterfall
+  // Closed + desktop: a fixed tab on the right edge of the scope, not a freely placed 2D pill
+  // any more (Nutzer-Wunsch 2026-12-22, ported from open705: "sitzt nun fest im Spektrum rechts
+  // als Pille") -- only its vertical position is remembered/draggable, see chatRestoreTabPos.
+  chatEl.classList.toggle("tab", !chatOpen && !chatPhoneMQ.matches);
   document.getElementById("chat-mode-button").classList.toggle("active", chatOpen);
   if (chatOpen) chatScrollEnd();
   // Phone: position/size is entirely chatSyncPhoneRect's job (matches the live waterfall-wrap
@@ -7635,18 +7700,28 @@ function chatApplyOpen() {
     chatSyncPhoneRect();
     return;
   }
-  // Each of panel/pill applies its OWN remembered position when it becomes the visible one
-  // (same fix FT8/DX spots already got, see CHAT_PILL_POS_KEY's own comment above) -- falls
-  // back to the pill's RIT/XIT default spot (defaultPillPos) the very first time it's ever
-  // shown, or just re-clamps the current position if even that isn't available (e.g. a layout
-  // where #eq-row doesn't exist).
-  const p = chatLoadPos(chatPosKeyForState());
-  if (p) chatPlace(p.x, p.y);
-  else {
-    const d = !chatOpen ? defaultPillPos(0) : null;
-    if (d) chatPlace(d.x, d.y);
-    else chatClamp();
+  if (!chatOpen) {
+    chatRestoreTabPos();
+    return;
   }
+  // The open panel applies its OWN remembered position (same fix FT8/DX spots already got) --
+  // just re-clamps the current position if none is saved yet (e.g. a layout where #eq-row
+  // doesn't exist, so the very first open has nothing better to fall back to).
+  const p = chatLoadPos(CHAT_POS_KEY);
+  if (p) chatPlace(p.x, p.y);
+  else chatClamp();
+}
+// Closed + desktop tab: left/bottom stay on the CSS default (right:0, top:38%, see .chat.tab),
+// only top is ever set from JS -- restored from CHAT_PILL_POS_KEY if the user has dragged it
+// before, otherwise left unset so the CSS default applies.
+function chatRestoreTabPos() {
+  chatEl.style.left = "";
+  chatEl.style.bottom = "";
+  chatEl.style.top = "";
+  try {
+    const p = JSON.parse(localStorage.getItem(CHAT_PILL_POS_KEY) || "null");
+    if (p && Number.isFinite(p.y)) chatEl.style.top = `${p.y}px`;
+  } catch (e) {}
 }
 function chatPosKeyForState() {
   return chatOpen ? CHAT_POS_KEY : CHAT_PILL_POS_KEY;
@@ -7700,6 +7775,15 @@ function chatDragHandle(el, onClick) {
     if (!down) return;
     if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
     moved = true;
+    if (!chatOpen) {
+      // The closed tab sits fixed on the right edge (CSS): only its height (top) can be
+      // dragged, same as open705's own tab.
+      const wrap = chatEl.parentElement;
+      const y = Math.min(Math.max(0, wrap.clientHeight - chatEl.offsetHeight), Math.max(0, oy + e.clientY - sy));
+      chatEl.style.top = `${y}px`;
+      chatEl.style.bottom = "auto";
+      return;
+    }
     chatPlace(ox + e.clientX - sx, oy + e.clientY - sy);
   });
   el.addEventListener("pointerup", () => {
@@ -7707,7 +7791,10 @@ function chatDragHandle(el, onClick) {
     down = false;
     if (moved) {
       try {
-        localStorage.setItem(chatPosKeyForState(), JSON.stringify({ x: parseFloat(chatEl.style.left), y: parseFloat(chatEl.style.top) }));
+        const val = chatOpen
+          ? { x: parseFloat(chatEl.style.left), y: parseFloat(chatEl.style.top) }
+          : { y: parseFloat(chatEl.style.top) };
+        localStorage.setItem(chatPosKeyForState(), JSON.stringify(val));
       } catch (e) {}
     } else if (onClick) {
       onClick();
