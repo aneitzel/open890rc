@@ -485,6 +485,12 @@ func (s *Server) ft8TxLoop(gen uint64, sender *audio.TXSender) {
 		aborted := !s.ft8TxSleep(gen, start.Add(ft8AudioStart))
 		if !aborted {
 			t0 := time.Now()
+			// Timing/send-error diagnostics (Nutzer-Report 2026-12-23: audible click/dropout
+			// during FT8 TX, also visible in the waterfall) ran here briefly to rule out the
+			// Pi's own pacing loop and UDP sends as the cause -- two real test transmissions
+			// came back completely clean (no late frames, no send errors), so the cause sits
+			// further downstream (network path to the radio, the radio itself, or the
+			// receiving station) and the diagnostic was removed again per Nutzer-Wunsch.
 			for i := 0; i+audio.TXFrameSamples <= len(audioSamples) && !aborted; i += audio.TXFrameSamples {
 				_ = sender.Send(audioSamples[i : i+audio.TXFrameSamples])
 				if d := time.Until(t0.Add(time.Duration(i/audio.TXFrameSamples+1) * 20 * time.Millisecond)); d > 0 {

@@ -72,9 +72,22 @@
     document.body.classList.toggle("ft8txing", !!(st.active && st.txing));
     info.classList.toggle("err", !!errText);
     info.classList.toggle("tx", !errText && !!st.txing);
-    let text = errText;
+    info.classList.toggle("ok", !errText && okActive()); // Nutzer-Wunsch 2026-12-23: "QSO erfolgreich Meldung soll grün sein"
+    // Bugfix 2026-12-23 (Nutzer-Report: "meldung kommt nicht, nur QSO beendet"): okNote/
+    // okActive were set by hamrcFt8WorkedAdd but never actually consulted here -- the success
+    // message never had a chance to show, "QSO beendet" (from st.reason, below) always won
+    // instead. okActive takes priority over everything else, same as open705's own
+    // window.hamrcFt8TxText did it.
+    // Nutzer-Wunsch 2026-12-23: "nach qso soll die erfolgmeldung oder eben andere meldungen
+    // kommen, nach Ablauf der Zeit wieder der Ursprungszustand" -- st.reason (the end reason:
+    // "QSO beendet", "keine Antwort von X", "abgebrochen", ...) must NOT be shown forever once
+    // a session ends; endNote already carries that same text with its own 10 s window
+    // (window.hamrcFt8TxMsg sets it right when the session ends), so once that window is over
+    // the text correctly falls through to the normal ready-state hint below instead of
+    // sticking on the end reason.
+    let text = okActive() ? okNote.text : errText;
     if (!text && st.active) text = describe(st);
-    if (!text && st.reason) text = st.reason;
+    if (!text && endNote && Date.now() < endNote.until) text = endNote.text;
     if (!text) text = ready ? (wide.matches ? "Doppelklick auf eine CQ-Zeile antwortet, CQ ruft" : "Doppeltipp auf CQ antwortet") : "";
     info.textContent = text;
     info.title = text;
@@ -291,7 +304,7 @@
   window.hamrcFt8WorkedAdd = (call) => {
     worked.add(String(call).toUpperCase());
     if (typeof ft8Render === "function") ft8Render();
-    okNote = { text: "\u2713 QSO mit " + String(call).toUpperCase() + " erfolgreich - Log aktualisiert", until: Date.now() + 10000 };
+    okNote = { text: "\u2713 QSO mit " + String(call).toUpperCase() + " erfolgreich > im LOG!", until: Date.now() + 10000 };
     setTimeout(render, 10200);
     render();
     ft8PlayWhenClearOfTX(() => playQsoSound(soundName()));

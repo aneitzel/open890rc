@@ -6352,6 +6352,12 @@ main.controls-off #scope-toggle-button.active {
 .ft8tx-info.err {
   color: var(--accent);
 }
+/* Nutzer-Wunsch 2026-12-23: "QSO erfolgreich Meldung soll grün sein" -- then "die gewählte
+   Farbe für bereits gearbeitet" -- same --ft8-worked variable the color picker (#ft8c-worked)
+   and the worked-station log lines already use, not a fixed green. */
+.ft8tx-info.ok {
+  color: var(--ft8-worked, #7fd68a);
+}
 /* The big TX button in FT8 CQ mode (ft8tx.js toggles these body classes): its own ".active"
    red-glow styling (paintTxButton in app.js, unchanged) already reflects real transmission
    (currentTX, driven by the server's SetTX just like any other TX), so only the ready/not-ready
