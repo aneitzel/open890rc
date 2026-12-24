@@ -194,6 +194,17 @@ func (s *Server) SetFT8CtyStore(load func() ([]byte, bool), save func([]byte) er
 	s.ft8CtySave = save
 }
 
+// SetFT8CtyStatus wires a cheap way to ask "is this the embedded default cty.dat, or a custom
+// one, and since when" without re-reading its (up to 8 MB) contents -- the FT8 settings window
+// shows this next to "cty.dat aktualisieren" (Nutzer-Wunsch 2026-12-24: "Hinter Länder DB soll
+// noch der Stand stehen", then "Build-Datum der mitgelieferten cty.dat" for the default case).
+// cmd/open890rc/main.go answers it via os.Stat on the same file SetFT8CtyStore reads/writes
+// (whose mtime is set by the write itself, no separate timestamp needs to be persisted) when a
+// custom cty.dat is in effect, else ft8dec.EmbeddedCtyDate.
+func (s *Server) SetFT8CtyStatus(fn func() (custom bool, date string)) {
+	s.ft8CtyStatus = fn
+}
+
 // FT8Feed hands one RX audio packet (raw little-endian 16-bit PCM, the same
 // format broadcast to browsers, see internal/audio.Receiver) to the FT8
 // decoder — a no-op while it's switched off (ft8dec.Decoder.Feed checks

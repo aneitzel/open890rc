@@ -3402,6 +3402,12 @@ main [inert] {
   color: var(--text-dim);
   margin-bottom: 0.2rem;
 }
+/* Stand der Länder-DB (Standard/eigene Datei + Datum) hinter der "Länder-DB"-Überschrift
+   (Nutzer-Wunsch 2026-12-24), dezenter als die Überschrift selbst. */
+.ft8-cty-when {
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.35);
+}
 
 /* Sets a caption apart as the start of a new section within the same tab
    (e.g. TX fields below RX fields in the VOIP tab) — a thin rule plus extra
@@ -4366,7 +4372,11 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   color: var(--text-dim);
 }
 .users-add-actions button,
-.useredit-delete {
+.useredit-delete,
+.ft8-log-clear-btn,
+#ft8-cty-file::file-selector-button,
+#ft8-cty-file::-webkit-file-upload-button,
+#dx-connect {
   background: var(--key-face);
   color: var(--key-text);
   border: 1px solid #0b0b0d;
@@ -4374,6 +4384,19 @@ main > :not(.status-row):not(.waterfall-row) .btn-group button::before {
   padding: 0.25rem 0.6rem;
   font-size: 0.75rem;
   cursor: pointer;
+}
+#ft8-cty-file::file-selector-button,
+#ft8-cty-file::-webkit-file-upload-button {
+  margin-right: 0.5rem;
+}
+/* #dx-connect sits in .amp-actions, whose own button rule (the "hardware key" bevel, see its
+   own comment above) would otherwise still apply its box-shadow/text-shadow/bold weight on top
+   of the flatter look above -- stripped here so it actually matches "Standard"/"speichern"
+   (Nutzer-Wunsch 2026-12-24). */
+#dx-connect {
+  box-shadow: none;
+  text-shadow: none;
+  font-weight: 400;
 }
 .useredit-extra {
   display: flex;
@@ -6287,8 +6310,10 @@ main.controls-off #scope-toggle-button.active {
   background: rgba(255, 255, 255, 0.08);
   border-radius: 4px;
 }
+/* Eigene Aussendungen -- einstellbar im FT8-Setup (#ft8c-tx, Nutzer-Wunsch 2026-12-24),
+   gleicher Mechanismus wie --ft8-cq/--ft8-worked oben. */
 .ft8-line.tx .txt {
-  color: rgba(255, 255, 255, 0.95);
+  color: var(--ft8-tx, #c97070);
   font-weight: 600;
 }
 /* FT8 transmit row (ft8tx.js): CQ/HALT buttons, a status span that grows to fill the rest of
@@ -6382,6 +6407,39 @@ body.ft8cq:not(.ft8cq-ready) #tx-area-button {
 .ft8-row2 label {
   flex: 1 1 0;
   min-width: 0;
+}
+/* Farben-Zeile im FT8/DX-Cluster-Setup: eckige Farbfelder, Label darunter statt daneben. Kein
+   "Standard"-Button mehr (Nutzer-Wunsch 2026-12-24: "braucht es nicht, FT8 Einstellungen sind
+   zu lang"); Felder kleiner (18px statt 26px, gleicher Wunsch). */
+.ft8-colors {
+  display: flex;
+  gap: 1.1rem;
+  justify-content: center;
+}
+.ft8-colors label {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+.ft8-colors input[type="color"] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 5px;
+  background: none;
+}
+.ft8-colors input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.ft8-colors input[type="color"]::-webkit-color-swatch { border: none; border-radius: 4px; }
+.ft8-colors input[type="color"]::-moz-color-swatch { border: none; border-radius: 4px; }
+.ft8-colors span {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.72);
+  text-align: center;
+  line-height: 1.25;
 }
 .ft8s-section {
   border-top: 1px solid rgba(255, 255, 255, 0.12);

@@ -16,6 +16,14 @@ import (
 //go:embed cty.dat
 var ctyData string
 
+// EmbeddedCtyDate is this file's own last-changed date (git log -1 --format=%ad -- cty.dat, at
+// the time it was last replaced from country-files.com), hand-updated whenever cty.dat itself
+// is -- go:embed only keeps the bytes, not the source file's mtime, so there is no way to read
+// this back from the embedded data itself. Shown in the FT8 settings window next to "Länder-DB"
+// when the embedded default (not an uploaded cty.dat) is in effect (Nutzer-Wunsch 2026-12-24:
+// "Build-Datum der mitgelieferten cty.dat").
+const EmbeddedCtyDate = "30.11.2026"
+
 var (
 	// ctyMu guards all four of the fields below: ctyLoaded (so the embedded
 	// default is parsed once, lazily, the first time it's actually needed)

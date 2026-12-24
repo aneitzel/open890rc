@@ -328,7 +328,11 @@
   }, 2000);
 
   // ---- colors of the lines: CQ calls and stations already worked (this browser)
-  const COLS = { cq: { key: "open890rc.ft8ColCq", def: "#f2c94c", css: "--ft8-cq" }, worked: { key: "open890rc.ft8ColWorked", def: "#7fd68a", css: "--ft8-worked" } };
+  const COLS = {
+    cq: { key: "open890rc.ft8ColCq", def: "#f2c94c", css: "--ft8-cq" },
+    worked: { key: "open890rc.ft8ColWorked", def: "#7fd68a", css: "--ft8-worked" },
+    tx: { key: "open890rc.ft8ColTx", def: "#c97070", css: "--ft8-tx" },
+  };
   const colOf = (k) => {
     try {
       return localStorage.getItem(COLS[k].key) || COLS[k].def;
@@ -368,24 +372,24 @@
       if (document.activeElement !== callInput) callInput.value = r.call || "";
       defaultComment = r.defaultComment || "";
       if (!ownComment()) $("ft8s-comment").value = defaultComment;
+      $("ft8-cty-when").textContent = "\u00b7 " + (r.ctyCustom ? "eigene Datei" : "Standard") + (r.ctyDate ? " \u00b7 " + r.ctyDate : "");
     } catch {}
-    const admin = !!window.hamrcIsAdmin;
-    for (const id of fields) $(id).disabled = !admin;
-    $("ft8s-admin").hidden = !admin;
-    $("ft8s-logsec").hidden = !admin; // (open890rc shows the comment field to admins only, same place open705 reserved for the whole-log download section)
     msg.textContent = "";
     syncColors();
   }
   window.hamrcFt8SettingsOpened = load;
   const cq0 = $("ft8c-cq"),
-    wk0 = $("ft8c-worked");
+    wk0 = $("ft8c-worked"),
+    tx0 = $("ft8c-tx");
   const syncColors = () => {
     cq0.value = colOf("cq");
     wk0.value = colOf("worked");
+    tx0.value = colOf("tx");
   };
   for (const [el, k] of [
     [cq0, "cq"],
     [wk0, "worked"],
+    [tx0, "tx"],
   ])
     el.addEventListener("input", () => {
       try {
@@ -394,14 +398,6 @@
       applyColors();
       if (typeof ft8Render === "function") ft8Render();
     });
-  $("ft8c-reset").addEventListener("click", () => {
-    try {
-      for (const k in COLS) localStorage.removeItem(COLS[k].key);
-    } catch {}
-    applyColors();
-    syncColors();
-    if (typeof ft8Render === "function") ft8Render();
-  });
   async function save() {
     const body = { level: sliderToLevel(Number($("ft8s-level").value)) };
     try {

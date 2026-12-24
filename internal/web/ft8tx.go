@@ -162,7 +162,14 @@ func (s *Server) handleFt8Tx(w http.ResponseWriter, r *http.Request) {
 	if s.ft8 != nil {
 		loc = s.ft8.Locator()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"settings": s.ft8TxGetSettings(), "locator": loc, "call": s.ft8CallGet(), "logged": s.ft8LogCount(), "defaultComment": s.ft8DefaultComment()})
+	ctyCustom, ctyDate := false, ""
+	if s.ft8CtyStatus != nil {
+		ctyCustom, ctyDate = s.ft8CtyStatus()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"settings": s.ft8TxGetSettings(), "locator": loc, "call": s.ft8CallGet(), "logged": s.ft8LogCount(),
+		"defaultComment": s.ft8DefaultComment(), "ctyCustom": ctyCustom, "ctyDate": ctyDate,
+	})
 }
 
 // handleFt8Call: POST {call} sets the own station's call sign (any logged-in
@@ -831,10 +838,10 @@ func (s *Server) handleFt8Worked(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"calls": calls})
 }
 
-// ft8DefaultComment is the ADIF remark when the user has set none (Nutzer-
-// Wunsch 2026-12-23: "ADIF comment leer lassen" -- unlike open705's own
-// built-in text, nothing is filled in here by default).
-func (s *Server) ft8DefaultComment() string { return "" }
+// ft8DefaultComment is the ADIF remark when the user has set none. First left
+// empty (Nutzer-Wunsch 2026-12-23: "ADIF comment leer lassen"), then given a
+// fixed text instead (Nutzer-Wunsch 2026-12-24: "remote via open890rc").
+func (s *Server) ft8DefaultComment() string { return "remote via open890rc" }
 
 var adifStrip = regexp.MustCompile(`[^\x20-\x7e]`)
 

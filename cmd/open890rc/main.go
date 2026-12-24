@@ -26,6 +26,7 @@ import (
 	"open890rc/internal/cat"
 	"open890rc/internal/config"
 	"open890rc/internal/dxcluster"
+	"open890rc/internal/ft8dec"
 	"open890rc/internal/hub"
 	"open890rc/internal/kpa500"
 	"open890rc/internal/radio"
@@ -5123,6 +5124,17 @@ func main() {
 			return os.WriteFile(ft8CtyFile, data, 0o644)
 		},
 	)
+	// Whether the embedded default or ft8CtyFile is in effect, and since when: the file's own
+	// mtime (set by the WriteFile call above, no separate timestamp to keep in sync) for an
+	// uploaded cty.dat, else ft8dec.EmbeddedCtyDate (Nutzer-Wunsch 2026-12-24: "Build-Datum der
+	// mitgelieferten cty.dat"). Shown next to "cty.dat aktualisieren" in the FT8 settings window.
+	srv.SetFT8CtyStatus(func() (bool, string) {
+		fi, err := os.Stat(ft8CtyFile)
+		if err != nil {
+			return false, ft8dec.EmbeddedCtyDate
+		}
+		return true, fi.ModTime().Format("02.01.2006")
+	})
 	// Initial DX cluster display state, deferred until here (see the long
 	// comment at connectDXCluster's own declaration for why):
 	// srv.SetDXClusterState must exist before this can call it. Does NOT

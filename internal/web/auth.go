@@ -313,17 +313,13 @@ func requireTX(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// adminWrite: GET/HEAD for any logged-in client (reading something like the
-// FT8 TX settings so its window can show them, even disabled, is not a
-// privileged operation), POST/other admin only -- same custom-header CSRF
-// guard as requireAdmin for the actual change. Nutzer-Wunsch 2026-12-23
-// ("FT8 senden"), ported from open705's own adminWrite.
-func adminWrite(next http.HandlerFunc) http.HandlerFunc {
+// authWrite: any logged-in client, GET/HEAD or not -- the FT8 TX settings (level, country DB
+// import, log clear) used to be admin-write-only here (adminWrite, Nutzer-Wunsch 2026-12-23,
+// ported from open705's own adminWrite), but are now open to everyone (Nutzer-Wunsch
+// 2026-12-24: "admin einschränkung raus"). Still enforces the same custom-header CSRF guard as
+// requireAdmin for a POST/other write, since requireAuth alone does not.
+func authWrite(next http.HandlerFunc) http.HandlerFunc {
 	return requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && !isAdmin(r) {
-			http.Error(w, "admin only", http.StatusForbidden)
-			return
-		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Requested-With") != "open890rc" {
 			http.Error(w, "missing header", http.StatusBadRequest)
 			return

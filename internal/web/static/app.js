@@ -714,10 +714,14 @@ function syncAnalogPoScale() {
   for (const g of document.querySelectorAll("[data-po-ticks]")) g.style.display = g.dataset.poTicks === kind ? "" : "none";
   for (const g of document.querySelectorAll("[data-po-labels]")) g.style.display = g.dataset.poLabels === scale ? "" : "none";
 }
-function analogPoAngleDeg(raw) {
+// Pure version of the needle-angle lookup, taking the scale explicitly ("std" or "pa")
+// instead of reading analogPoScale()/lastState -- split out (Nutzer-Wunsch 2026-12-24) so the
+// bar-style PWR meter below can reuse the exact same nonlinear curve for the "std" (no PA)
+// case without depending on which meter view happens to be visible.
+function poAngleDegFor(raw, scale) {
   const v = Math.max(0, Math.min(70, raw));
   const w = (v / 70) * 100;
-  const refW = analogPoScale() === "std" ? (w * 250) / ANALOG_PO_SCALE_MAX_W : (v / 70) * 250;
+  const refW = scale === "std" ? (w * 250) / ANALOG_PO_SCALE_MAX_W : (v / 70) * 250;
   const pts = ANALOG_PO_ANGLES;
   for (let i = 1; i < pts.length; i++) {
     if (refW <= pts[i][0]) {
@@ -727,6 +731,38 @@ function analogPoAngleDeg(raw) {
     }
   }
   return pts[pts.length - 1][1];
+}
+function analogPoAngleDeg(raw) {
+  return poAngleDegFor(raw, analogPoScale());
+}
+// Position fraction (0 at raw 0, 1 at the printed scale's end -- 150 W for "std") along a
+// straight bar, built from the same angle curve as the needle: raw 70 (= 100 W, the usual
+// assumption) lands at well under the far end, same as on the real radio's own bar-style PWR
+// meter (Nutzer-Report 2026-12-24, photo comparison: our bars meter showed PWR at 100 W as a
+// FULL bar, the radio's own display stops noticeably short of full at the same actual power --
+// our bar's "100 %" incorrectly meant "100 W", the radio's means "150 W").
+const ANALOG_PO_ANGLE_0 = ANALOG_PO_ANGLES[0][1];
+const ANALOG_PO_ANGLE_FULL = ANALOG_PO_ANGLES[ANALOG_PO_ANGLES.length - 1][1];
+// Same curve, but for a printed-watt tick label (0..150) rather than a raw sensor reading --
+// poAngleDegFor clamps raw to 0..70 (the real sensor's own range), which would collapse the
+// 150 W tick onto the 100 W one (raw 105 clamped down to 70) if reused here directly.
+function stdWattTickFrac(w) {
+  const refW = (w * 250) / ANALOG_PO_SCALE_MAX_W;
+  const pts = ANALOG_PO_ANGLES;
+  let angle;
+  for (let i = 1; i < pts.length; i++) {
+    if (refW <= pts[i][0]) {
+      const [w0, a0] = pts[i - 1];
+      const [w1, a1] = pts[i];
+      angle = a0 + ((refW - w0) / (w1 - w0)) * (a1 - a0);
+      break;
+    }
+  }
+  if (angle === undefined) angle = pts[pts.length - 1][1];
+  return (angle - ANALOG_PO_ANGLE_0) / (ANALOG_PO_ANGLE_FULL - ANALOG_PO_ANGLE_0);
+}
+function stdPoBarFrac(raw) {
+  return (poAngleDegFor(raw, "std") - ANALOG_PO_ANGLE_0) / (ANALOG_PO_ANGLE_FULL - ANALOG_PO_ANGLE_0);
 }
 
 // TX meter mode, chosen with the PWR/SWR buttons under the gauge (desktop):
@@ -1004,6 +1040,14 @@ function animateAnalogNeedle(now) {
 // The red part of the top meter starts at sRedSplit (raw units): 35 for the
 // S scale, the last 20% (56) of the scale when it shows TX power.
 let sRedSplit = 35;
+// Raw (0-70) to bar px, shared by the fill (updateMeter) and the peak-hold marker
+// (updateSMeterPeak) so the two always agree on where a given raw value sits -- the peak
+// marker used to stay on the old straight raw*5 mapping even after the fill below switched to
+// the nonlinear "std" TX curve, so it could land noticeably BEHIND the bar it was supposed to
+// mark the peak of (Nutzer-Report 2026-12-24).
+function sBarPx(prefix, val) {
+  return prefix === "s" && sLegendMode === "tx" && sLegendMax === 100 ? stdPoBarFrac(val) * 350 : val * 5;
+}
 function updateMeter(prefix, val) {
   val = Math.max(0, Math.min(70, val));
   const split = prefix === "s" ? sRedSplit : 35;
@@ -1011,9 +1055,15 @@ function updateMeter(prefix, val) {
   const low = document.getElementById(`${prefix}-meter-low`);
   const high = document.getElementById(`${prefix}-meter-high`);
 
-  low.setAttribute("width", Math.min(val, split) * 5);
-  high.setAttribute("x", split * 5);
-  high.setAttribute("width", val > split ? (val - split) * 5 : 0);
+  // TX power without a PA ("std"): the fill follows the same nonlinear 0-150 W curve as the
+  // analog needle, not a straight 0-100 % of raw (Nutzer-Report 2026-12-24: at the same actual
+  // transmit power, our bar showed full-scale while the radio's own bar-style meter still had
+  // clear headroom left -- our bar wrongly treated raw 70 as "100 %" instead of as the ~80 %
+  // point of the real 0-150 W scale). SWR/ALC and the PA-driven scales are unaffected.
+  const px = (v) => sBarPx(prefix, v);
+  low.setAttribute("width", Math.min(px(val), px(split)));
+  high.setAttribute("x", px(split));
+  high.setAttribute("width", val > split ? px(val) - px(split) : 0);
   // The analog needle is NOT driven from here: it has its own spring-damper
   // animation loop (animateAnalogNeedle) reading meterTarget.s directly —
   // chaining it off this already-eased val would double-smooth and lose the
@@ -1071,7 +1121,7 @@ function updateSMeterPeak() {
   }
   const clamped = Math.max(0, Math.min(70, sPeakValue));
   const peak = document.getElementById("s-meter-peak");
-  peak.setAttribute("x", clamped * 5);
+  peak.setAttribute("x", sBarPx("s", clamped));
   peak.classList.toggle("high", clamped > sRedSplit);
 }
 
@@ -5235,11 +5285,13 @@ function setSMeterLegend(mode, maxW) {
   sLegendMode = mode;
   sLegendMax = maxW;
   const tx = mode === "tx";
+  const std = tx && maxW === 100; // no PA: the radio's own nonlinear 0-150 W scale applies, see stdPoBarFrac
   sRedSplit = tx ? 56 : 35;
+  const splitFrac = std ? stdPoBarFrac(sRedSplit) : sRedSplit / 70;
   const lowLine = document.getElementById("s-leg-low");
   const highLine = document.getElementById("s-leg-high");
-  lowLine.setAttribute("x2", sRedSplit * 5 - 3);
-  highLine.setAttribute("x1", sRedSplit * 5);
+  lowLine.setAttribute("x2", splitFrac * 350 - 3);
+  highLine.setAttribute("x1", splitFrac * 350);
   const show = (id, on) => document.getElementById(id).setAttribute("display", on ? "inline" : "none");
   show("s-pips-rx", !tx);
   show("s-texts-rx", !tx);
@@ -5251,10 +5303,17 @@ function setSMeterLegend(mode, maxW) {
   const texts = document.getElementById("s-texts-tx");
   pips.replaceChildren();
   texts.replaceChildren();
-  const steps = 5;
+  // Without a PA: the radio's own printed ticks (0/10/25/50/100/150 W, unevenly spaced --
+  // Nutzer-Report 2026-12-24, photo comparison against the TS-890's own PWR meter), each
+  // positioned via the same nonlinear curve as the analog needle/bar fill above. With a PA the
+  // scale is the amp's own (believed linear, unchanged): 5 even steps as before.
+  const ticks = std ? [0, 10, 25, 50, 100, 150] : null;
+  const steps = ticks ? ticks.length - 1 : 5;
   for (let i = 0; i <= steps; i++) {
-    const x = (i / steps) * 346 + 2;
-    const cls = i / steps >= 0.8 ? "high" : "low";
+    const w = ticks ? ticks[i] : Math.round((i / steps) * maxW);
+    const frac = ticks ? stdWattTickFrac(w) : i / steps;
+    const x = frac * 346 + 2;
+    const cls = frac >= splitFrac ? "high" : "low";
     const pip = document.createElementNS(svgNS, "line");
     pip.setAttribute("class", `pip ${cls}`);
     for (const [k, v] of [["x1", x], ["x2", x], ["y1", 0], ["y2", 5]]) pip.setAttribute(k, v);
@@ -5264,7 +5323,7 @@ function setSMeterLegend(mode, maxW) {
     t.setAttribute("x", x);
     t.setAttribute("y", 0);
     t.setAttribute("text-anchor", i === 0 ? "start" : i === steps ? "end" : "middle");
-    t.textContent = Math.round((i / steps) * maxW) + (i === steps ? "W" : "");
+    t.textContent = w + (i === steps ? "W" : "");
     texts.appendChild(t);
   }
 }
@@ -7730,8 +7789,17 @@ function chatApplyOpen() {
 // Closed + desktop tab: left/bottom stay on the CSS default (right:0, top:38%, see .chat.tab),
 // only top is ever set from JS -- restored from CHAT_PILL_POS_KEY if the user has dragged it
 // before, otherwise left unset so the CSS default applies.
+// Nutzer-Report 2026-12-24: the tab turned up on the LEFT edge instead of the right after a
+// power-on, on a stand that could not be reproduced here (same deployed code, live power-off/
+// on cycling via applyState, an old-format CHAT_PILL_POS_KEY -- the tab stayed pinned right in
+// every attempt). Clearing left to "" only works as long as .chat.tab's own "right:0; left:auto"
+// rule actually wins the cascade; an inline left that somehow survives (a future code path, a
+// stale value from a differently-built client, ...) would silently override it with no visible
+// sign why. Setting left/right explicitly here removes that whole class of failure instead of
+// relying on the cascade, regardless of what causes a stray inline left to exist.
 function chatRestoreTabPos() {
-  chatEl.style.left = "";
+  chatEl.style.left = "auto";
+  chatEl.style.right = "0";
   chatEl.style.bottom = "";
   chatEl.style.top = "";
   try {
@@ -7763,6 +7831,7 @@ function chatClamp() {
 }
 function chatPlace(x, y) {
   chatEl.style.left = `${x}px`;
+  chatEl.style.right = "auto"; // chatRestoreTabPos now sets an explicit right:0 for the closed tab, undo that here
   chatEl.style.top = `${y}px`;
   chatEl.style.bottom = "auto";
   chatClamp();
@@ -8546,6 +8615,7 @@ ft8CtyFileInput.addEventListener("change", async () => {
     const data = await r.json();
     if (!r.ok || data.error) throw new Error(data.error || `Fehler ${r.status}`);
     ft8CtyStatusEl.textContent = `${data.entries} Einträge geladen (nur für diese Laufzeit, siehe Hinweistext oben).`;
+    window.hamrcFt8SettingsOpened?.(); // refreshes the "Länder-DB" status next to the heading
   } catch (e) {
     ft8CtyStatusEl.textContent = e.message || String(e);
     ft8CtyStatusEl.classList.add("error");
@@ -8721,6 +8791,29 @@ try {
   const v = Number(localStorage.getItem(DX_MARKER_SIZE_KEY));
   if (Number.isFinite(v) && v >= 50 && v <= 200) dxSizeSlider.value = v;
 } catch (e) {}
+
+// Marker color in the spectrum (Nutzer-Wunsch 2026-12-24), same localStorage/bridge convention
+// as the size slider above -- window.hamrcSetDXSpotColor in waterfall.js does the actual
+// drawing-side color. No initial hamrcSetDXSpotColor(...) call here either, same reason as the
+// size factor's own comment (waterfall.js loads after this file and reads its own default
+// straight from localStorage).
+const DX_MARKER_COLOR_KEY = "open890rc.dxSpotMarkerColor";
+const DX_MARKER_COLOR_DEFAULT = "#5dcaa5";
+const dxColorInput = document.getElementById("dxc-marker");
+function dxMarkerColor() {
+  try {
+    return localStorage.getItem(DX_MARKER_COLOR_KEY) || DX_MARKER_COLOR_DEFAULT;
+  } catch (e) {
+    return DX_MARKER_COLOR_DEFAULT;
+  }
+}
+dxColorInput.value = dxMarkerColor();
+dxColorInput.addEventListener("input", () => {
+  try {
+    localStorage.setItem(DX_MARKER_COLOR_KEY, dxColorInput.value);
+  } catch (e) {}
+  if (window.hamrcSetDXSpotColor) window.hamrcSetDXSpotColor(dxColorInput.value);
+});
 let dxOpacityPct = 100;
 try {
   const v = Number(localStorage.getItem(DX_OPACITY_KEY));

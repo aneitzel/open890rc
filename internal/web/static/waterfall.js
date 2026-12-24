@@ -1187,7 +1187,7 @@
       for (const { sp, cx, lane } of placed) {
         const frac = Math.max(0, Math.min(1, (nowMs - sp.t) / dxSpotsMaxAgeMs));
         overlayCtx.globalAlpha = 1 - frac * 0.75;
-        overlayCtx.strokeStyle = "#5dcaa5";
+        overlayCtx.strokeStyle = dxSpotColor;
         overlayCtx.lineWidth = 1.5;
         const y = padY + lane * rowHeight;
         const textTopY = y + dxPx * 0.9;
@@ -1201,7 +1201,7 @@
         // the green text sat directly on the busy, multi-coloured spectrum/waterfall trace
         // underneath, which reads as "blurry" even though the glyphs themselves render crisply.
         plate(sp.dxCall, cx, "center", textTopY, dxPx);
-        overlayCtx.fillStyle = "#5dcaa5";
+        overlayCtx.fillStyle = dxSpotColor;
         overlayCtx.fillText(sp.dxCall, cx, textTopY);
       }
       overlayCtx.globalAlpha = 1;
@@ -1321,6 +1321,19 @@
   } catch (e) {
     // default (1)
   }
+  // Marker color (Nutzer-Wunsch 2026-12-24: "Farbauswahl für die cluster einträge im
+  // spektrum ermöglichen") -- same read-straight-from-localStorage-at-init convention as
+  // dxSpotSizeFactor above, for the same reason (app.js's own initial sync call would
+  // otherwise find window.hamrcSetDXSpotColor not defined yet, since this file loads
+  // after it). Default matches the original fixed color.
+  const DX_SPOT_COLOR_DEFAULT = "#5dcaa5";
+  let dxSpotColor = DX_SPOT_COLOR_DEFAULT;
+  try {
+    const c = localStorage.getItem("open890rc.dxSpotMarkerColor");
+    if (c) dxSpotColor = c;
+  } catch (e) {
+    // default
+  }
   window.hamrcSetDXSpots = function (list, maxAgeMs) {
     dxSpotsActive = list || [];
     if (maxAgeMs) dxSpotsMaxAgeMs = maxAgeMs;
@@ -1328,6 +1341,10 @@
   };
   window.hamrcSetDXSpotOverlayActive = function (active) {
     dxOverlayActive = !!active;
+    drawOverlay();
+  };
+  window.hamrcSetDXSpotColor = function (color) {
+    dxSpotColor = color || DX_SPOT_COLOR_DEFAULT;
     drawOverlay();
   };
   window.hamrcSetDXSpotSize = function (factor) {

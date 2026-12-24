@@ -282,6 +282,7 @@ type Server struct {
 	ft8Saved       *ft8SavedState     // frequency/mode from before the FT8 button, for ft8RestoreRadioMode; nil = nothing to restore
 	ft8LocatorSave func(string) error // persists the own-station locator (SetFT8LocatorStore), nil before it's wired
 	ft8CtySave     func([]byte) error // persists an uploaded country DB (SetFT8CtyStore), nil before it's wired
+	ft8CtyStatus   func() (custom bool, date string) // whether the embedded default or an uploaded cty.dat is in effect, and since when ("DD.MM.YYYY", SetFT8CtyStatus), nil before it's wired
 	ft8Call        string             // own station's call sign for FT8 TX (ft8tx.go), guarded by ft8Mu like the rest of this group
 	ft8CallSave    func(string) error // persists ft8Call (SetFT8CallStore), nil before it's wired
 
@@ -948,11 +949,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/login-message", requireAdmin(handleLoginMessage))
 	mux.HandleFunc("/api/window-title", requireAdmin(handleWindowTitle))
 	mux.HandleFunc("/api/chat-enabled", requireAdmin(s.handleChatEnabled))
-	mux.HandleFunc("/api/ft8-cty", requireAdmin(s.handleFT8Cty))
-	mux.HandleFunc("/api/ft8tx", adminWrite(s.handleFt8Tx))
+	// Nutzer-Wunsch 2026-12-24: alle FT8-Sendeeinstellungen (inkl. Sendepegel, Länder-DB,
+	// Log löschen) für jeden angemeldeten Anwender, nicht nur Admins -- vorher requireAdmin/
+	// adminWrite. authWrite keeps the CSRF header check on the writing requests.
+	mux.HandleFunc("/api/ft8-cty", authWrite(s.handleFT8Cty))
+	mux.HandleFunc("/api/ft8tx", authWrite(s.handleFt8Tx))
 	mux.HandleFunc("/api/ft8tx/call", requireAuth(s.handleFt8Call))
 	mux.HandleFunc("/api/ft8tx/log", requireAuth(s.handleFt8Log))
-	mux.HandleFunc("/api/ft8tx/log-clear", requireAdmin(s.handleFt8LogClear))
+	mux.HandleFunc("/api/ft8tx/log-clear", authWrite(s.handleFt8LogClear))
 	mux.HandleFunc("/api/ft8tx/worked", requireAuth(s.handleFt8Worked))
 	mux.HandleFunc("/debug-ws", handleDebugWS)
 	return mux
