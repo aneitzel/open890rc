@@ -225,9 +225,16 @@ GOOS=darwin  GOARCH=arm64 go build -o open890rc-mac ./cmd/open890rc
 
 ## License
 
-Open890RC is released under the [MIT License](LICENSE). The licenses of the
-third-party components it uses are collected in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
-The Digital-7 font is the only part with a non-commercial restriction.
+Copyright (C) 2026 André Neitzel (HB9INA).
+
+Open890RC is free software: you can redistribute it and/or modify it under the
+terms of the [GNU General Public License, version 3](LICENSE). It is distributed
+without any warranty. The FT8 decoder library
+[go-ft8](https://github.com/ColonelBlimp/go-ft8) is GPL-3.0, which is why the
+program as a whole is too. If you pass on a binary, you also have to offer its
+source code. The licenses of the third-party components are collected in
+[THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
+The Digital-7 font is not covered by the GPL: it is free for personal use only.
 
 > **Disclaimer.** Open890RC is an unofficial, independent project. It is not
 > made, endorsed or supported by Kenwood or JVCKENWOOD. Kenwood, TS-890 and all
@@ -241,6 +248,7 @@ The Digital-7 font is the only part with a non-commercial restriction.
   by Tony Collen (MIT license), whose work inspired this project, and its
   `kenwood-ts890` documentation.
 - [Kenwood TS-890S PC command reference](https://www.kenwood.com/) for the CAT commands.
+- [go-ft8](https://github.com/ColonelBlimp/go-ft8) (GPL-3.0) for FT8, with [gonum](https://www.gonum.org) (BSD-3-Clause).
 - [gorilla/websocket](https://github.com/gorilla/websocket) (BSD-3-Clause),
   [gopus](https://github.com/thesyncim/gopus) (BSD-3-Clause),
   [go-serial](https://github.com/bugst/go-serial) (BSD-3-Clause),
