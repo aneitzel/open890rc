@@ -2220,6 +2220,11 @@ main {
   flex: 0 0 44px;
   width: 44px;
   margin-right: 0.2rem;
+  /* Always the rightmost thing in a decoder window's header (Nutzer-Wunsch 2026-12-27),
+     regardless of how many buttons precede it or whether a flex:1 spacer (like the removed
+     #ft8-status) happens to exist -- margin-left:auto consumes any leftover space itself
+     instead of relying on one. */
+  margin-left: auto;
 }
 
 /* Admin-only VoIP controls (##KN3 level, ##KN4 jitter buffer): shown to
@@ -6307,6 +6312,141 @@ main.controls-off #scope-toggle-button.active {
   background: rgba(242, 201, 76, 0.18);
   border-color: var(--ft8-cq, #f2c94c);
   color: var(--ft8-cq, #f2c94c);
+}
+/* The little TX-frequency waterfall (ft8wf.js, Nutzer-Wunsch 2026-12-27, ported from open705):
+   a 270x60 canvas above the column headers, 200-2900 Hz, with a draggable/clickable marker for
+   the own transmit frequency. "TX Freq", the Hz field and "Auto" sit together in one capsule
+   right of "Filter CQ". */
+#ft8-wf {
+  position: relative;
+  flex: none;
+  height: 60px;
+  margin: 2px 6px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+#ft8-wf[hidden],
+#ft8-wf-hz[hidden],
+#ft8-wf-auto[hidden] {
+  display: none;
+}
+#ft8-wf canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: ew-resize;
+  touch-action: none;
+  image-rendering: pixelated;
+}
+#ft8-wf-mark {
+  position: absolute;
+  top: 0;
+  bottom: 14px;
+  box-sizing: border-box;
+  min-width: 5px;
+  border: 1px dashed rgba(255, 140, 120, 0.7);
+  border-bottom-width: 0;
+  background: rgba(255, 120, 100, 0.08);
+  pointer-events: none;
+}
+#ft8-wf span {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  font-size: 0.6rem;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.55);
+  text-shadow: 0 0 2px #000;
+  pointer-events: none;
+}
+#ft8-wf-mark.taken {
+  border-style: solid;
+  border-color: rgba(255, 90, 70, 0.95);
+  border-bottom-width: 0;
+  background: rgba(255, 70, 50, 0.22);
+}
+#ft8-wf-mark.taken::before {
+  content: "BELEGT";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  transform: translateX(-50%);
+  font-size: 0.55rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: #ffb1a4;
+  text-shadow: 0 0 2px #000;
+  white-space: nowrap;
+}
+#ft8-wf-group {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  margin-right: 0.4rem;
+  white-space: nowrap;
+}
+#ft8-wf-group.open {
+  border: 1px solid var(--ft8-cq, #f2c94c);
+  border-radius: 10px;
+  overflow: hidden;
+}
+#ft8-head #ft8-wf-group #ft8-wf-toggle {
+  margin: 0;
+}
+#ft8-head #ft8-wf-group.open #ft8-wf-toggle {
+  border: 0;
+  border-radius: 0;
+}
+#ft8-wf-hz,
+#ft8-wf-auto {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 0.45rem;
+  border-left: 1px solid rgba(242, 201, 76, 0.5);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+#ft8-wf-hz {
+  color: var(--ft8-tx, #ff8a7a);
+}
+#ft8-wf-hz input {
+  width: 4.2ch;
+  box-sizing: content-box;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  cursor: text;
+}
+#ft8-wf-hz input:focus {
+  outline: 1px solid #f2c94c;
+  background: #000;
+  color: #fff;
+}
+#ft8-wf-hz span {
+  color: #e8b339;
+}
+#ft8-wf-auto {
+  color: rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+}
+#ft8-wf-auto input {
+  margin: 0;
+  width: 12px;
+  height: 12px;
+  accent-color: #f2c94c;
+  cursor: pointer;
+}
+@media (max-width: 799px) {
+  #ft8-wf,
+  #ft8-wf-group {
+    display: none;
+  }
 }
 /* Mouseover on an answerable CQ line (Nutzer-Wunsch 2026-12-23): a dezent background tint, so
    it's clear a double click does something here without disturbing a dense list of

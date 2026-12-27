@@ -7456,6 +7456,13 @@ function connect() {
       if (data.ownerId === myClientId) window.hamrcFt8WorkedAdd?.(data.call);
       return;
     }
+    // The little TX-frequency waterfall (ft8wf.js, Nutzer-Wunsch 2026-12-27): a live row while
+    // the FT8 decoder runs, or the ~30s history this browser asked for on its own (both the
+    // same shape, ft8wf.js tells them apart by whether "rows" is present).
+    if (data.type === "ft8wf") {
+      window.hamrcFt8Wf?.(data);
+      return;
+    }
     if (data.type === "dxClusterState") {
       dxApplyClusterState(data);
       return;
@@ -8066,7 +8073,6 @@ const ft8Button = document.getElementById("ft8-button");
 const ft8Panel = document.getElementById("ft8-panel");
 const ft8LogEl = document.getElementById("ft8-log");
 const ft8ColsEl = document.getElementById("ft8-cols");
-const ft8CountEl = document.getElementById("ft8-count");
 // No minimize-to-pill for FT8 (Nutzer-Wunsch 2026-12-09, unlike chat/DX spots above) -- the
 // panel is always the visible form whenever #ft8 itself is shown (ft8El.hidden, toggled by
 // the on/off button, see ft8ApplyState). Only one remembered position, not a separate
@@ -8152,6 +8158,15 @@ function ft8CellText(id, l) {
 // Shared by ft8LineEl (styling/click-to-answer) and the CQ filter toggle (ft8CqOnly) below, so
 // both agree on what counts as a CQ call.
 const ft8IsCQLine = (l) => /^CQ\b/.test(l.text);
+// A station calling THIS station directly (not CQ) -- own call sign from window.hamrcFt8MyCall
+// (ft8tx.js, the effective call shown/kept in the FT8 settings' Call field). Used both to make
+// such a line answerable (ft8LineEl) and for AutoSeq (ft8Add, Nutzer-Wunsch 2026-12-27, ported
+// from open705's ft8CallsMe).
+const ft8CallsMe = (l) => {
+  const me = (window.hamrcFt8MyCall?.() || "").toUpperCase();
+  const f = String(l.text || "").trim().toUpperCase().split(/\s+/);
+  return !l.tx && !!me && f.length >= 3 && f[0] === me && f[1] !== me && f[2] !== "RR73" && /^([A-R]{2}[0-9]{2}([A-X]{2})?|[-+][0-9]{2})$/.test(f[2]);
+};
 // A click on an answerable line asks first, instead of transmitting right away (Nutzer-Wunsch
 // 2026-12-27: "kein Doppelklick mehr sondern das Overlay mit den Infos", ported from open705's
 // own ft8AskReply) -- only the window's own "Antworten" button actually calls hamrcFt8Reply.
@@ -8186,9 +8201,10 @@ function ft8LineEl(l) {
   // "tx": one of our own transmitted lines (ft8dec.Line's TX field), shown
   // in the list like any other but never click-answerable.
   const isCQ = ft8IsCQLine(l);
+  const toMe = ft8CallsMe(l);
   const isWorked = !!(l.call && window.hamrcFt8Worked && window.hamrcFt8Worked(l.call));
   d.className = "ft8-line" + (isCQ ? " cq" : "") + (isWorked ? " worked" : "") + (l.tx ? " tx" : "");
-  if (isCQ && !l.tx) {
+  if ((isCQ || toMe) && !l.tx) {
     d.classList.add("answerable");
     d.addEventListener("click", () => ft8AskReply(l));
   }
@@ -8240,7 +8256,7 @@ function ft8Cmp(a, b) {
 // Aussendungen" and "Zeilen die für ein laufendes QSO relevant sind" sollen IMMER zu sehen
 // sein, Nutzer-Wunsch 2026-12-23).
 const ft8PassesCqFilter = (l) => {
-  if (!ft8CqOnly || l.tx || ft8IsCQLine(l)) return true;
+  if (!ft8CqOnly || l.tx || ft8IsCQLine(l) || ft8CallsMe(l)) return true;
   const peer = window.hamrcFt8TxPeer?.();
   return !!(peer && l.call && l.call.toUpperCase() === peer.toUpperCase());
 };
@@ -8419,15 +8435,11 @@ ft8BuildHeader();
 // Shared by ft8Add (one live slot) and ft8History (every slot decoded so far,
 // for a browser that joins later) - render only once per call from the
 // latter, not once per slot.
-// The slot message (time, number of stations, decoding time) goes to the title bar
-// (#ft8-status, right behind "FT8") and is replaced by the next one -- ported from open705
-// (2026-12-19, "FT8 slot message in the title bar"), the row list used to carry this as its
-// own "note" row, scrolling past like any other decoded line even though it is really a
-// per-slot header, not a station.
-const ft8StatusEl = document.getElementById("ft8-status");
+// The "X dekodiert (Y s)" slot message used to sit in the title bar (#ft8-status, right behind
+// "FT8") -- removed (Nutzer-Wunsch 2026-12-27: "man sieht ja wenn etwas dekodiert wurde oder
+// nicht in der FT8 Liste", and the header had gotten crowded once AutoSeq/TX Freq moved in too).
 function ft8PushSlot(msg) {
   if (ft8Rows.length === 1 && ft8Rows[0].note && ft8Rows[0].note.startsWith("Warte auf")) ft8Rows.length = 0;
-  if (ft8StatusEl) ft8StatusEl.textContent = `${msg.lines.length} dekodiert (${(msg.ms / 1000).toFixed(1)} s)`;
   // msg.slot (unix seconds / 15) is attached to each line, not just the row: ft8tx.js's
   // double-click-to-reply (window.hamrcFt8Reply) needs it per line, same as hz/call/text.
   for (const l of msg.lines) ft8Rows.push({ line: { ...l, slot: msg.slot } });
@@ -8436,7 +8448,7 @@ function ft8PushSlot(msg) {
 function ft8Add(msg) {
   ft8PushSlot(msg);
   ft8Render();
-  if (ft8CountEl) ft8CountEl.textContent = msg.lines.length ? `· ${msg.lines.length}` : "";
+  window.hamrcFt8Auto?.(msg.lines.filter(ft8CallsMe)); // AutoSeq (ft8tx.js): auto-answer a station calling us directly
 }
 function ft8History(slots) {
   ft8Rows.length = 0;
@@ -8474,7 +8486,13 @@ function ft8ApplyState(on, locator) {
   ft8On = on;
   ft8Button.classList.toggle("active", on);
   ft8El.hidden = !on;
-  if (!on && ft8StatusEl) ft8StatusEl.textContent = "";
+  // Nutzerfrage 2026-12-27: "geht AutoSeq automatisch aus beim öffnen und schliessen vom FT8
+  // Fenster?" -- the window has no separate minimized state (see this function's own history),
+  // closing it IS switching the decoder off, so this is the one place that always fires exactly
+  // then; ft8tx.js's own 1s poll already caught this a moment later and gated any actual
+  // auto-reply on ft8On regardless, but turning AutoSeq off right here instead of up to a second
+  // later also un-lights the button immediately.
+  if (!on) window.hamrcFt8AutoOff?.();
   if (on) {
     if (!ft8Rows.length) {
       ft8Rows.push({ note: "Warte auf den nächsten 15-s-Slot ..." });
@@ -8512,7 +8530,18 @@ function ft8DragHandle(el) {
   let moved = false;
   let down = false;
   el.addEventListener("pointerdown", (e) => {
-    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".header-opacity-slider") || e.target.closest("#ft8-cq-filter")) return;
+    // Nutzer-Report 2026-12-27: "autoseq und tx frequenz bei druck passiert gar nichts" -- same
+    // cause as the earlier "Filter CQ" fix (this drag handle ate the click as a tiny window-
+    // drag): #ft8-auto and the whole #ft8-wf-group (TX Freq toggle, Hz field, Auto checkbox)
+    // need the same exclusion.
+    if (
+      !window.matchMedia("(min-width: 800px)").matches ||
+      e.target.closest(".header-opacity-slider") ||
+      e.target.closest("#ft8-cq-filter") ||
+      e.target.closest("#ft8-auto") ||
+      e.target.closest("#ft8-wf-group")
+    )
+      return;
     down = true;
     moved = false;
     sx = e.clientX;

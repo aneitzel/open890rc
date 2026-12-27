@@ -288,6 +288,7 @@ type Server struct {
 
 	ft8tx             ft8TxSession       // FT8 transmit: the running CQ or contact (ft8tx.go)
 	ft8TxSettingsSave func([]byte) error // persists ft8tx.settings (SetFT8TxSettingsStore), nil before it's wired
+	ft8wf             ft8WfState         // the little waterfall for choosing the TX frequency (ft8wf.go)
 
 	dxMu        sync.Mutex // dxspot.go: guards dxLog/dxSeq
 	dxLog       []dxSpotEntry
@@ -473,6 +474,7 @@ type clientMessage struct {
 	Order      string  `json:"order"`   // ft8Cq: "first" = whoever called first goes first, else the strongest signal
 	Comment    string  `json:"comment"` // ft8Cq/ft8Reply: ADIF COMMENT for the contacts of this session ("" = the configured default)
 	CQSlot     string  `json:"cqSlot"`  // ft8Cq: "even"/"odd" fixes which half of the minute the CQ goes out in, else the next slot of either parity (ported from open705, Nutzer-Wunsch 2026-12-27)
+	TxHz       int     `json:"txHz"`    // ft8Cq/ft8Reply: the browser's own chosen TX audio frequency (ft8wf.js's little waterfall), 0 = let the server pick the widest free gap
 }
 
 // rxTrimTotal counts the browser-side RX audio buffer cuts reported by all
@@ -622,6 +624,13 @@ func (s *Server) handleClientMessage(data []byte, id uint64, errCh chan<- []byte
 		return
 	case "ft8Halt":
 		s.ft8TxHalt(id, adminOK, "abgebrochen")
+		return
+	case "ft8Wf":
+		// The little TX-frequency waterfall just opened (or asks again, see ft8wf.js's own
+		// ask()): the last ~30 s of history, answered to just this client (Nutzer-Wunsch
+		// 2026-12-27, ported from open705's own per-client lease -- here a single on-demand
+		// reply instead, see ft8wf.go's own comment on why).
+		errCh <- s.ft8WfHistoryPayload()
 		return
 	case "rxTrim":
 		// The browser's RX audio ring buffer dropped its oldest samples because

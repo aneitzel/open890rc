@@ -213,6 +213,7 @@ func (s *Server) FT8Feed(pcm []byte) {
 	if s.ft8 != nil {
 		s.ft8.Feed(pcm)
 	}
+	s.ft8WfFeed(pcm)
 }
 
 // ft8SlotJSON is the wire shape of one decoded slot, shared by pushFT8 (one

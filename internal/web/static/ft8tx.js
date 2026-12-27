@@ -5,10 +5,9 @@
 // becomes CQ/HALT while the decoder runs, and the settings (long press on the FT8 key, loaded
 // via window.hamrcFt8SettingsOpened, called from app.js's openFt8Settings).
 //
-// Unlike open705 (everybody logs in with their own call sign) open890rc's own station call
-// sign is a single global setting (ft8-call-input, left of the locator) rather than derived
-// from the login -- there is one physical radio either way, so one call sign for it makes
-// just as much sense as the one shared locator already did.
+// Like open705, a logged-in user's own call sign now comes from their login (server-side
+// ft8EffectiveCall, Nutzer-Wunsch 2026-12-27); ft8-call-input (left of the locator) is read-only
+// for them and only stays an editable global fallback for LAN clients/no login.
 (() => {
   const row = document.getElementById("ft8-tx");
   if (!row) return;
@@ -112,10 +111,10 @@
     document.body.classList.toggle("ft8cq-ready", cqMode && (bigHalt || !cq.disabled));
     if (txBtn) {
       if (cqMode) {
-        const label = bigHalt ? "HALT" : "CQ";
+        const label = bigHalt ? "STOP" : "CQ"; // Nutzer-Wunsch 2026-12-27: "HALT" -> "STOP" (TX-Taste beim Senden)
         if (txBtn.textContent !== label) txBtn.textContent = label;
         txBtn.title = bigHalt ? "FT8: Senden und Kontakt abbrechen" : cq.disabled ? (st.active ? "FT8: Kontakt läuft" : "FT8: CQ nicht möglich") : "CQ rufen (FT8)";
-      } else if (txBtn.textContent === "CQ" || txBtn.textContent === "HALT") {
+      } else if (txBtn.textContent === "CQ" || txBtn.textContent === "STOP") {
         txBtn.textContent = "TX";
         txBtn.title = "Senden/Empfangen umschalten (T-Taste gedrückt halten = Senden)";
       }
@@ -141,13 +140,14 @@
     const failed = m.active
       ? m.noticeSeq > lastNoticeSeq && /^keine Antwort/.test(m.notice || "") && m.ownerId === st.ownerId
       : !!m.reason && m.reason !== "QSO beendet";
-    if (wasMine && failed) ft8PlayWhenClearOfTX(() => playFailSound(failName()));
+    if (wasMine && failed) ft8PlayWhenClearOfTX(() => playFailSound(failName()), 150);
     if (m.active && m.noticeSeq > lastNoticeSeq && m.notice && !m.notice.startsWith("QSO beendet")) {
       endNote = { text: m.notice, until: Date.now() + 10000 };
       setTimeout(render, 10200);
     }
     lastNoticeSeq = m.active ? m.noticeSeq || 0 : 0;
     st = m;
+    window.hamrcFt8WfSession?.(m); // the little TX-frequency waterfall shows the session's actual hz while sending (ft8wf.js)
     if (m.active) errText = "";
     else if (was && m.reason) {
       endNote = { text: m.reason + (m.peer && !m.reason.includes(m.peer) ? ": " + m.peer : ""), until: Date.now() + 10000 };
@@ -171,10 +171,13 @@
   setInterval(render, 1000); // the decoder or the connection changes without a message of ours
 
   const startCq = () => {
-    if (!cq.disabled) send({ type: "ft8Cq", tries: ownTries(), cqMax: ownCqMax(), order: ownOrder(), cqSlot: ownCqSlot(), comment: ownComment() });
+    if (!cq.disabled) send({ type: "ft8Cq", tries: ownTries(), cqMax: ownCqMax(), order: ownOrder(), cqSlot: ownCqSlot(), comment: ownComment(), txHz: window.hamrcFt8TxHz?.() || 0 });
   };
   cq.addEventListener("click", startCq);
-  halt.addEventListener("click", () => send({ type: "ft8Halt" }));
+  halt.addEventListener("click", () => {
+    setAuto(false);
+    send({ type: "ft8Halt" });
+  });
 
   // the TX key in CQ mode: the click starts a CQ (or stops the running contact: HALT), the
   // hold-to-talk handling of the key (app.js, bubble phase) must never see it -- capture phase
@@ -190,8 +193,10 @@
         if (!document.body.classList.contains("ft8cq")) return;
         e.stopImmediatePropagation();
         e.preventDefault();
-        if (bigHalt) send({ type: "ft8Halt" });
-        else startCq();
+        if (bigHalt) {
+          setAuto(false);
+          send({ type: "ft8Halt" });
+        } else startCq();
       },
       true
     );
@@ -205,6 +210,50 @@
     const last = f[f.length - 1];
     send({ type: "ft8Reply", call: l.call, grid: gridRe.test(last) ? last : "", audioHz: Math.round(l.hz || 0), slot: l.slot, tries: ownTries(), comment: ownComment() });
   };
+
+  // ---- AutoSeq (Nutzer-Wunsch 2026-12-27, "'Auto reply' auch einbauen und umbenennen in
+  // 'AutoSeq'", ported from open705's "AUTO Reply"): while nothing runs, a station that calls
+  // THIS station directly (not CQ, see app.js's ft8CallsMe) is answered without a click -- off
+  // after every page load and after HALT. While a CQ or a contact runs, the server itself
+  // answers or queues the callers (Reihenfolge in the FT8 settings controls THAT queue, not
+  // AutoSeq, which only ever acts while idle).
+  const autoBtn = document.getElementById("ft8-auto");
+  const autoDone = new Map(); // per call: when it was answered last (no new start right after a contact that was given up)
+  let autoOn = false,
+    autoBusyUntil = 0;
+  function setAuto(on) {
+    autoOn = on;
+    autoBtn?.classList.toggle("active", on);
+  }
+  autoBtn?.addEventListener("click", () => setAuto(!autoOn));
+  window.hamrcFt8AutoOff = () => setAuto(false); // the FT8 window just closed (app.js's ft8ApplyState)
+  window.hamrcFt8Auto = (calls) => {
+    // the lines of a new slot that call this station directly (app.js's ft8Add)
+    if (!autoOn) return;
+    const ready = !!(lastState && lastState.connected) && typeof ft8On !== "undefined" && ft8On;
+    if (!ready) {
+      setAuto(false);
+      return;
+    }
+    const now = Date.now(),
+      slotNow = Math.floor(now / 15000);
+    if (st.active || now < autoBusyUntil) return;
+    const open = calls.filter((l) => l.call && l.slot >= slotNow - 2 && !window.hamrcFt8Worked?.(l.call) && now - (autoDone.get(l.call) || 0) > 10 * 60000);
+    if (!open.length) return;
+    // Nutzer-Frage 2026-12-27: "könnte man für AutoSeq nicht auch die Reihenfolge aus dem Setup
+    // beachten" -- ownOrder() is the same "Stärkster"/"Erster" choice the server's own queue for
+    // callers of an active CQ already uses (ft8TxStart/ft8TxFeed, Reihenfolge in den FT8-
+    // Einstellungen); AutoSeq applies it the same way to picking whom to answer among several
+    // open direct calls to us.
+    const l = ownOrder() === "first" ? open.reduce((a, b) => (b.slot < a.slot ? b : a)) : open.reduce((a, b) => (b.snr > a.snr ? b : a)); // earliest slot, else the strongest
+    autoDone.set(l.call, now);
+    autoBusyUntil = now + 5000; // until the server reports the session
+    window.hamrcFt8Reply(l);
+  };
+  setInterval(() => {
+    if (autoOn && !(lastState && lastState.connected && ft8On)) setAuto(false);
+  }, 1000); // the decoder switched off: AutoSeq goes too
+  window.hamrcFt8MyCall = () => callInput.value.trim().toUpperCase(); // this station's own effective call (ft8CallsMe, app.js)
 
   // ---- the sound of a successful contact (this browser): four to choose from or off, made with the Web Audio API
   const SOUND_KEY = "open890rc.ft8QsoSound";
@@ -356,15 +405,18 @@
   // own q.Transmitted() having run locally) plus a 1 s margin. Polls rather than a single
   // setTimeout so a TX that resumes during that margin (e.g. the very next CQ cycle) correctly
   // restarts the wait instead of playing the sound mid-transmission.
-  function ft8PlayWhenClearOfTX(fn) {
+  function ft8PlayWhenClearOfTX(fn, margin = 1000) {
+    // Nutzer-Wunsch 2026-12-27: der Abbruch-Ton (playFailSound) braucht die volle 1s-Marge
+    // nicht -- bei "keine Antwort"/Abbruch läuft meist schon gar kein TX mehr, die Marge war
+    // reiner Leerlauf-Verzug; der Erfolgston (playQsoSound) behält die ursprüngliche 1s.
     if (currentTX) {
-      setTimeout(() => ft8PlayWhenClearOfTX(fn), 200);
+      setTimeout(() => ft8PlayWhenClearOfTX(fn, margin), 200);
       return;
     }
     setTimeout(() => {
-      if (currentTX) ft8PlayWhenClearOfTX(fn);
+      if (currentTX) ft8PlayWhenClearOfTX(fn, margin);
       else fn();
-    }, 1000);
+    }, margin);
   }
   window.hamrcFt8WorkedAdd = (call) => {
     worked.add(String(call).toUpperCase());

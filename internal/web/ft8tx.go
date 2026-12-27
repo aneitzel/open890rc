@@ -375,7 +375,13 @@ func (s *Server) ft8TxStart(id uint64, errCh chan<- []byte, kind string, m clien
 		errCh <- ft8TxFailPayload(label + " sendet.")
 		return
 	}
+	// The browser's own chosen TX frequency (ft8wf.js's little waterfall) wins over the
+	// server's own free-gap pick when it sent one in range (Nutzer-Wunsch 2026-12-27, ported
+	// from open705) -- the same 200-2850 Hz range ft8wf.js itself clamps to.
 	hz := freePick(t.recent)
+	if m.TxHz >= ft8WfLo && m.TxHz <= 2850 {
+		hz = m.TxHz
+	}
 	var parity int
 	if kind == "reply" {
 		peer := strings.ToUpper(strings.TrimSpace(m.Call))
