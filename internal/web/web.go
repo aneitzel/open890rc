@@ -472,6 +472,7 @@ type clientMessage struct {
 	CqMax      int     `json:"cqMax"`   // ft8Cq: CQ calls before giving up
 	Order      string  `json:"order"`   // ft8Cq: "first" = whoever called first goes first, else the strongest signal
 	Comment    string  `json:"comment"` // ft8Cq/ft8Reply: ADIF COMMENT for the contacts of this session ("" = the configured default)
+	CQSlot     string  `json:"cqSlot"`  // ft8Cq: "even"/"odd" fixes which half of the minute the CQ goes out in, else the next slot of either parity (ported from open705, Nutzer-Wunsch 2026-12-27)
 }
 
 // rxTrimTotal counts the browser-side RX audio buffer cuts reported by all
@@ -958,6 +959,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/ft8tx/log", requireAuth(s.handleFt8Log))
 	mux.HandleFunc("/api/ft8tx/log-clear", authWrite(s.handleFt8LogClear))
 	mux.HandleFunc("/api/ft8tx/worked", requireAuth(s.handleFt8Worked))
+	// FT8 LOG window (Nutzer-Wunsch 2026-12-27, ported from open705): structured rows (country/km
+	// computed server-side) for the table, same call-scoping as handleFt8Log/handleFt8Worked.
+	mux.HandleFunc("/api/ft8tx/contacts", requireAuth(s.handleFt8Contacts))
 	mux.HandleFunc("/debug-ws", handleDebugWS)
 	return mux
 }
@@ -1199,6 +1203,19 @@ type clientInfo struct {
 	Host  string `json:"host,omitempty"`
 	Codec string `json:"codec,omitempty"` // "pcm"/"opus" while this client's RX audio plays, "" otherwise — self-reported, see "audioCodec" below
 	Since int64  `json:"since"`           // unix milliseconds
+}
+
+// clientLogin is the login name a connected client authenticated with (captured once at the WS
+// upgrade, see handleWS), "" for a LAN client or one whose connection has already gone. Used by
+// ft8EffectiveCallForClient (Nutzer-Wunsch 2026-12-27) since a WS message has no *http.Request
+// of its own to read auth.sessionUser from.
+func (s *Server) clientLogin(id uint64) string {
+	s.clientsMu.Lock()
+	defer s.clientsMu.Unlock()
+	if c, ok := s.clients[id]; ok {
+		return c.User
+	}
+	return ""
 }
 
 func (s *Server) addClient(id uint64, ip, user, name string) {

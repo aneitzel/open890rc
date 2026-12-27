@@ -41,6 +41,17 @@
       return "snr";
     }
   };
+  // Which slot a CQ goes out in (ported from open705, Nutzer-Wunsch 2026-12-27): "auto" = the
+  // next slot of either parity, "even"/"odd" fixes it to :00/:30 or :15/:45 regardless.
+  const CQSLOT_KEY = "open890rc.ft8CqSlot";
+  const ownCqSlot = () => {
+    try {
+      const v = localStorage.getItem(CQSLOT_KEY);
+      return v === "even" || v === "odd" ? v : "auto";
+    } catch {
+      return "auto";
+    }
+  };
   const ownTries = () => lsInt(TRIES_KEY, 5, 2, 10),
     ownCqMax = () => lsInt(CQMAX_KEY, 10, 1, 60);
   const parityText = (p) => (p ? "Slot :15/:45" : "Slot :00/:30");
@@ -88,7 +99,7 @@
     let text = okActive() ? okNote.text : errText;
     if (!text && st.active) text = describe(st);
     if (!text && endNote && Date.now() < endNote.until) text = endNote.text;
-    if (!text) text = ready ? (wide.matches ? "Doppelklick auf eine CQ-Zeile antwortet, CQ ruft" : "Doppeltipp auf CQ antwortet") : "";
+    if (!text) text = ready ? (wide.matches ? "Klick auf eine CQ-Zeile antwortet, CQ ruft" : "Antippen auf CQ antwortet") : "";
     info.textContent = text;
     info.title = text;
     if (st.active && !mine()) cq.title = (st.owner || "Ein anderer") + " sendet";
@@ -122,7 +133,15 @@
   window.hamrcFt8TxPeer = () => (st.active ? st.peer : "");
   window.hamrcFt8TxMsg = (m) => {
     const was = st.active,
-      wasPeer = st.peer;
+      wasPeer = st.peer,
+      wasMine = mine();
+    // HALT, no answer, or any other end without a completed QSO; also a caller of the own
+    // running CQ session giving up while the session itself goes on (ported from open705,
+    // Nutzer-Wunsch 2026-12-27).
+    const failed = m.active
+      ? m.noticeSeq > lastNoticeSeq && /^keine Antwort/.test(m.notice || "") && m.ownerId === st.ownerId
+      : !!m.reason && m.reason !== "QSO beendet";
+    if (wasMine && failed) ft8PlayWhenClearOfTX(() => playFailSound(failName()));
     if (m.active && m.noticeSeq > lastNoticeSeq && m.notice && !m.notice.startsWith("QSO beendet")) {
       endNote = { text: m.notice, until: Date.now() + 10000 };
       setTimeout(render, 10200);
@@ -152,7 +171,7 @@
   setInterval(render, 1000); // the decoder or the connection changes without a message of ours
 
   const startCq = () => {
-    if (!cq.disabled) send({ type: "ft8Cq", tries: ownTries(), cqMax: ownCqMax(), order: ownOrder(), comment: ownComment() });
+    if (!cq.disabled) send({ type: "ft8Cq", tries: ownTries(), cqMax: ownCqMax(), order: ownOrder(), cqSlot: ownCqSlot(), comment: ownComment() });
   };
   cq.addEventListener("click", startCq);
   halt.addEventListener("click", () => send({ type: "ft8Halt" }));
@@ -279,6 +298,52 @@
     } catch {}
   }
 
+  // ---- the sound of an aborted CQ/contact or an unanswered one (this browser), ported from
+  // open705 (Nutzer-Wunsch 2026-12-27, screenshot of open705's Ablauf section)
+  const FAIL_KEY = "open890rc.ft8FailSound";
+  // notes: [pitch, start s, length s, wave, level, pitch at the end]
+  const FAILS = {
+    down: [
+      [659, 0, 0.18, "sine"],
+      [440, 0.2, 0.35, "sine"],
+    ],
+    low: [
+      [330, 0, 0.12, "triangle"],
+      [330, 0.18, 0.18, "triangle"],
+    ],
+    plop: [[520, 0, 0.22, "sine", 1, 180]],
+  };
+  const failName = () => {
+    try {
+      const v = localStorage.getItem(FAIL_KEY);
+      return v === "off" || FAILS[v] ? v : "low";
+    } catch {
+      return "low";
+    }
+  };
+  function playFailSound(name) {
+    if (!FAILS[name]) return;
+    try {
+      sac = sac || new (window.AudioContext || window.webkitAudioContext)();
+      if (sac.state === "suspended") sac.resume();
+      const t = sac.currentTime + 0.03;
+      for (const [f, at, d, type, vol = 1, to] of FAILS[name]) {
+        const o = sac.createOscillator(),
+          g = sac.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(f, t + at);
+        if (to) o.frequency.exponentialRampToValueAtTime(to, t + at + d);
+        g.gain.setValueAtTime(0.0001, t + at);
+        g.gain.exponentialRampToValueAtTime(0.22 * vol, t + at + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + at + d);
+        o.connect(g);
+        g.connect(sac.destination);
+        o.start(t + at);
+        o.stop(t + at + d + 0.02);
+      }
+    } catch {}
+  }
+
   // ---- the stations worked so far (the server's whole log -- open890rc has no per-login call
   // sign split to offer, unlike open705, see ft8tx.go's own comment on handleFt8Worked)
   const worked = new Set();
@@ -329,6 +394,7 @@
 
   // ---- colors of the lines: CQ calls and stations already worked (this browser)
   const COLS = {
+    station: { key: "open890rc.ft8ColStation", def: "#d9d9d9", css: "--ft8-station" },
     cq: { key: "open890rc.ft8ColCq", def: "#f2c94c", css: "--ft8-cq" },
     worked: { key: "open890rc.ft8ColWorked", def: "#7fd68a", css: "--ft8-worked" },
     tx: { key: "open890rc.ft8ColTx", def: "#c97070", css: "--ft8-tx" },
@@ -362,7 +428,9 @@
     $("ft8s-tries").value = String(ownTries());
     $("ft8s-cqmax").value = String(ownCqMax());
     $("ft8s-order").value = ownOrder();
+    $("ft8s-cqslot").value = ownCqSlot();
     $("ft8s-sound").value = soundName();
+    $("ft8s-fail").value = failName();
     $("ft8s-comment").value = ownComment();
     try {
       const r = await (await fetch("/api/ft8tx", { cache: "no-store" })).json();
@@ -370,6 +438,12 @@
       $("ft8s-level").value = String(levelToSlider(s.level || 0.3));
       showLevel();
       if (document.activeElement !== callInput) callInput.value = r.call || "";
+      // Nutzer-Wunsch 2026-12-27: "als Call für FT8 das angemeldete Rufzeichen aus dem Login
+      // des Users nutzen ... nicht änderbar" -- a logged-in user's own login IS the call
+      // (server-side: ft8EffectiveCall), this field just shows it read-only for them. Only a
+      // LAN client/no login (callEditable) may still type one in (handleFt8Call).
+      callInput.disabled = r.callEditable === false;
+      callInput.title = callInput.disabled ? "Dein Rufzeichen ist dein Login-Name" : "";
       defaultComment = r.defaultComment || "";
       if (!ownComment()) $("ft8s-comment").value = defaultComment;
       $("ft8-cty-when").textContent = "\u00b7 " + (r.ctyCustom ? "eigene Datei" : "Standard") + (r.ctyDate ? " \u00b7 " + r.ctyDate : "");
@@ -378,15 +452,18 @@
     syncColors();
   }
   window.hamrcFt8SettingsOpened = load;
-  const cq0 = $("ft8c-cq"),
+  const st0 = $("ft8c-station"),
+    cq0 = $("ft8c-cq"),
     wk0 = $("ft8c-worked"),
     tx0 = $("ft8c-tx");
   const syncColors = () => {
+    st0.value = colOf("station");
     cq0.value = colOf("cq");
     wk0.value = colOf("worked");
     tx0.value = colOf("tx");
   };
   for (const [el, k] of [
+    [st0, "station"],
     [cq0, "cq"],
     [wk0, "worked"],
     [tx0, "tx"],
@@ -428,6 +505,17 @@
       localStorage.setItem(ORDER_KEY, $("ft8s-order").value);
     } catch {}
   });
+  $("ft8s-cqslot").addEventListener("change", () => {
+    try {
+      localStorage.setItem(CQSLOT_KEY, $("ft8s-cqslot").value);
+    } catch {}
+  });
+  $("ft8s-fail").addEventListener("change", () => {
+    try {
+      localStorage.setItem(FAIL_KEY, $("ft8s-fail").value);
+    } catch {}
+    playFailSound($("ft8s-fail").value);
+  });
   for (const [id, key, lo, hi] of [
     ["ft8s-tries", TRIES_KEY, 2, 10],
     ["ft8s-cqmax", CQMAX_KEY, 1, 60],
@@ -462,20 +550,76 @@
     if (e.key === "Enter") callInput.blur();
   });
 
+  // ---- the FT8 LOG window: the own contacts as a table (Nutzer-Wunsch 2026-12-27, "der LOG
+  // button öffnet das LOG zum ansehen, dort dann die Möglichkeit zum Download wie in open705"),
+  // ported from open705's showLog/band(). Country and km come from the server
+  // (/api/ft8tx/contacts, ft8dec.CallCountry/DistanceKm) since the plain ADIF record has
+  // neither.
+  const logBox = $("ft8-log-overlay"),
+    logCount = $("ft8-log-count"),
+    logRows = $("ft8-log-rows"),
+    logDel = $("ft8-log-del");
+  const band = (mhz) => {
+    const f = Number(mhz);
+    const hit = [
+      [1.8, 2, "160m"],
+      [3.5, 4, "80m"],
+      [5.2, 5.5, "60m"],
+      [7, 7.3, "40m"],
+      [10.1, 10.2, "30m"],
+      [14, 14.35, "20m"],
+      [18, 18.2, "17m"],
+      [21, 21.45, "15m"],
+      [24.8, 25, "12m"],
+      [28, 29.7, "10m"],
+      [50, 54, "6m"],
+    ].find((b) => f >= b[0] && f <= b[1]);
+    return hit ? hit[2] : mhz || "";
+  };
+  async function showLog(note) {
+    logBox.hidden = false;
+    let data = null,
+      why = "Der Server ist nicht erreichbar, bitte nochmals öffnen";
+    try {
+      const r = await fetch("/api/ft8tx/contacts", { cache: "no-store" });
+      if (r.ok) data = await r.json();
+      else why = r.status === 401 ? "Die Anmeldung ist abgelaufen: Seite neu laden und anmelden" : "Fehler " + r.status + " vom Server";
+    } catch (e) {
+      why = "Abruf fehlgeschlagen (" + e.message + "), bitte nochmals öffnen";
+    }
+    const list = data?.records || [];
+    logCount.textContent = note || (!data ? "Log nicht lesbar. " + why : list.length === 1 ? "1 Verbindung" : list.length + " Verbindungen");
+    logDel.disabled = !list.length;
+    logRows.textContent = "";
+    for (const q of list) {
+      const tr = document.createElement("tr");
+      const when = (q.date || "").slice(6, 8) + "." + (q.date || "").slice(4, 6) + "." + (q.date || "").slice(2, 4) + " " + (q.time || "").slice(0, 2) + ":" + (q.time || "").slice(2, 4);
+      [when, q.call, q.country, q.grid, q.km || "", band(q.mhz), q.sent, q.rcvd].forEach((v) => {
+        const td = document.createElement("td");
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      logRows.appendChild(tr);
+    }
+  }
+  $("ft8-adif").addEventListener("click", () => showLog());
+  $("ft8s-logshow").addEventListener("click", () => showLog());
+  $("ft8-log-close").addEventListener("click", () => {
+    logBox.hidden = true;
+  });
   // Log für dieses Call löschen (Nutzer-Wunsch 2026-12-23): the server scopes the deletion to
   // the currently configured call sign itself (ft8LogDeleteForCall), this button never sends
   // one -- see its own comment in ft8tx.go and index.html.
-  const logClearBtn = $("ft8-log-clear");
-  logClearBtn.addEventListener("click", async () => {
+  logDel.addEventListener("click", async () => {
     const call = callInput.value.trim() || "(kein Rufzeichen gesetzt)";
     if (!(await showConfirmDialog("FT8-Log für " + call + " wirklich löschen? Das lässt sich nicht rückgängig machen.", "Löschen"))) return;
     try {
       const r = await fetch("/api/ft8tx/log-clear", { method: "POST", headers: { "X-Requested-With": "open890rc" } });
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || "Fehler " + r.status);
-      msg.textContent = data.removed > 0 ? data.removed + " Einträge gelöscht" : "Keine Einträge für dieses Call gefunden";
+      showLog(data.removed > 0 ? data.removed + " Einträge gelöscht" : "Keine Einträge für dieses Call gefunden");
     } catch (e) {
-      msg.textContent = e.message || String(e);
+      logCount.textContent = e.message || String(e);
     }
   });
 })();

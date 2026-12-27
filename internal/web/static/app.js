@@ -8149,22 +8149,48 @@ function ft8CellText(id, l) {
       return "";
   }
 }
-// Shared by ft8LineEl (styling/double-click) and the CQ filter toggle (ft8CqOnly) below, so
+// Shared by ft8LineEl (styling/click-to-answer) and the CQ filter toggle (ft8CqOnly) below, so
 // both agree on what counts as a CQ call.
 const ft8IsCQLine = (l) => /^CQ\b/.test(l.text);
+// A click on an answerable line asks first, instead of transmitting right away (Nutzer-Wunsch
+// 2026-12-27: "kein Doppelklick mehr sondern das Overlay mit den Infos", ported from open705's
+// own ft8AskReply) -- only the window's own "Antworten" button actually calls hamrcFt8Reply.
+function ft8AskReply(l) {
+  const box = document.getElementById("ft8-reply-overlay");
+  const last = String(l.text || "").trim().split(/\s+/).pop();
+  const grid = /^[A-R]{2}[0-9]{2}$/.test(last) && last !== "RR73" ? last : "";
+  const set = (id, t) => {
+    document.getElementById(id).textContent = t;
+  };
+  set("ft8-reply-call", l.call || "");
+  set("ft8-reply-where", [l.country, grid, l.km ? l.km + " km" : ""].filter(Boolean).join(" \u00b7 "));
+  set("ft8-reply-sig", (l.snr > 0 ? "+" : "") + Math.round(l.snr) + " dB \u00b7 " + Math.round(l.hz) + " Hz" + (window.hamrcFt8Worked?.(l.call) ? " \u00b7 bereits im LOG" : ""));
+  set("ft8-reply-msg", l.text);
+  document.getElementById("ft8-reply-ok").onclick = () => {
+    box.hidden = true;
+    window.hamrcFt8Reply?.(l);
+  };
+  document.getElementById("ft8-reply-cancel").onclick = () => {
+    box.hidden = true;
+  };
+  box.onclick = (e) => {
+    if (e.target === box) box.hidden = true;
+  };
+  box.hidden = false;
+}
 function ft8LineEl(l) {
   const d = document.createElement("div");
   // cq/worked (ft8tx.js, Nutzer-Wunsch 2026-12-23): worked stations use
   // window.hamrcFt8Worked (this browser's own log, loaded once per decoder
   // start) rather than the l.call field alone matching some fixed list.
   // "tx": one of our own transmitted lines (ft8dec.Line's TX field), shown
-  // in the list like any other but never double-click-answerable.
+  // in the list like any other but never click-answerable.
   const isCQ = ft8IsCQLine(l);
   const isWorked = !!(l.call && window.hamrcFt8Worked && window.hamrcFt8Worked(l.call));
   d.className = "ft8-line" + (isCQ ? " cq" : "") + (isWorked ? " worked" : "") + (l.tx ? " tx" : "");
   if (isCQ && !l.tx) {
     d.classList.add("answerable");
-    d.addEventListener("dblclick", () => window.hamrcFt8Reply?.(l));
+    d.addEventListener("click", () => ft8AskReply(l));
   }
   // columns: SNR, Hz (audio offset within the passband), the message itself,
   // country of the sender (cty.dat, server-side), distance from the own

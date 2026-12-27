@@ -6204,6 +6204,11 @@ main.controls-off #scope-toggle-button.active {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* Default line colour, settable like CQ/TX/LOG (Nutzer-Wunsch 2026-12-27, "Stationen" in
+   open705's Farben row) -- .cq/.worked/.tx below override this with their own colour. */
+.ft8-line .txt {
+  color: var(--ft8-station, rgba(255, 255, 255, 0.85));
+}
 .ft8-cols .country,
 .ft8-line .country {
   flex: 0 0 var(--ft8-w-country);
@@ -6392,6 +6397,45 @@ body.ft8cq:not(.ft8cq-ready) #tx-button,
 body.ft8cq:not(.ft8cq-ready) #tx-area-button {
   opacity: 0.5;
 }
+/* FT8 transmitting (body.ft8txing, set in ft8tx.js's render()): the TX key fills with red from
+   the bottom over the 12.64 s of one transmission (the slot) and its frame pulses, ported from
+   open705 (Nutzer-Wunsch 2026-12-27). */
+@keyframes ft8txpulse {
+  0%, 100% {
+    box-shadow: 0 0 4px 0 rgba(255, 40, 30, 0.35), inset 0 0 6px rgba(255, 0, 0, 0.15);
+  }
+  50% {
+    box-shadow: 0 0 16px 3px rgba(255, 40, 30, 0.8), inset 0 0 12px rgba(255, 0, 0, 0.35);
+  }
+}
+@keyframes ft8txfill {
+  from {
+    height: 0;
+  }
+  to {
+    height: 100%;
+  }
+}
+body.ft8txing #tx-button,
+body.ft8txing #tx-area-button {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  animation: ft8txpulse 1.4s ease-in-out infinite !important;
+}
+body.ft8txing #tx-button::before,
+body.ft8txing #tx-area-button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: rgba(255, 50, 40, 0.3);
+  z-index: -1;
+  pointer-events: none;
+  animation: ft8txfill 12.64s linear forwards;
+}
 /* FT8 settings overlay additions (ft8tx.js/index.html, Nutzer-Wunsch 2026-12-23): Call+Locator
    and Wiederholungen+Anzahl CQ sit side by side (screenshot), the admin-only TX section and the
    log/comment section are plain blocks, hidden entirely for non-admins. */
@@ -6404,23 +6448,113 @@ body.ft8cq:not(.ft8cq-ready) #tx-area-button {
   gap: 0.6rem;
   align-items: flex-end;
 }
+/* FT8 LOG window (Nutzer-Wunsch 2026-12-27, ported from open705): wider than the default
+   280px overlay panel to fit the 8-column table, responsive like #audio-overlay/#connect-
+   overlay; the table itself scrolls horizontally on a narrow phone rather than wrapping. */
+.ft8-log-panel {
+  width: min(92vw, 560px);
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+}
+.ft8-log-body {
+  overflow: auto;
+  max-height: 50vh;
+  margin: 0.5rem 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+}
+.ft8-log-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+.ft8-log-table th,
+.ft8-log-table td {
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ft8-log-table th {
+  position: sticky;
+  top: 0;
+  background: #0c0f14;
+  color: rgba(255, 255, 255, 0.55);
+  font-weight: 600;
+}
+.ft8-log-actions {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+  align-items: center;
+}
+/* "Log löschen" (destructive) kept apart from "ADIF Export"/"Schliessen" on the right. */
+#ft8-log-del {
+  margin-right: auto;
+}
+/* Nutzer-Wunsch 2026-12-27: "ADIF export soll einfach ein klickbarer text sein, kein button" --
+   plain link, not the shared key-face button look the other two actions here use. */
+.ft8-log-adif-link {
+  color: var(--accent);
+  text-decoration: none;
+  font-size: 0.82rem;
+}
+.ft8-log-adif-link:hover {
+  text-decoration: underline;
+}
+/* FT8: the small window that asks before a station is answered (Nutzer-Wunsch 2026-12-27,
+   ported from open705). */
+.ft8-reply-panel {
+  width: min(88vw, 320px);
+  text-align: center;
+}
+.ft8-reply-panel p {
+  margin: 0;
+}
+#ft8-reply-call {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: #fff;
+}
+.ft8-reply-sub {
+  font-size: 0.82rem;
+  color: #9aa3ab;
+  margin-top: 0.2rem !important;
+}
+#ft8-reply-msg {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.95rem;
+  color: var(--ft8-cq, #f2c94c);
+  margin: 0.8rem 0 1.1rem !important;
+}
+.ft8-reply-panel .overlay-actions {
+  justify-content: center;
+  gap: 0.8rem;
+}
+.ft8-reply-ok {
+  color: #ffd2cc;
+  border-color: #c23a3a;
+  box-shadow: 0 0 0 1px #c23a3a;
+}
 .ft8-row2 label {
   flex: 1 1 0;
   min-width: 0;
 }
-/* Farben-Zeile im FT8/DX-Cluster-Setup: eckige Farbfelder, Label darunter statt daneben. Kein
+/* Farben-Zeile im FT8/DX-Cluster-Setup: eckige Farbfelder, Label daneben statt darunter (eine
+   Zeile, Nutzer-Wunsch 2026-12-27, Layout wie open705s FARBEN-Zeile "Stationen CQ TX LOG"). Kein
    "Standard"-Button mehr (Nutzer-Wunsch 2026-12-24: "braucht es nicht, FT8 Einstellungen sind
    zu lang"); Felder kleiner (18px statt 26px, gleicher Wunsch). */
 .ft8-colors {
   display: flex;
-  gap: 1.1rem;
+  flex-wrap: wrap;
+  gap: 0.6rem 0.5rem;
   justify-content: center;
 }
 .ft8-colors label {
-  flex: 1 1 0;
+  flex: 0 0 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   align-items: center;
   gap: 0.4rem;
 }

@@ -56,6 +56,15 @@ func distance(from, to string) (km, bearing int, ok bool) {
 	return km, bearing, true
 }
 
+// DistanceKm is distance() without the bearing, for the FT8 LOG window's own km column
+// (Nutzer-Wunsch 2026-12-27, "LOG button öffnet das LOG zum ansehen", ported from open705's
+// identically-named function) -- each logged contact carries the locator actually exchanged,
+// a finer-grained distance than DistanceToCall's whole-country approximation above.
+func DistanceKm(from, to string) (km int, ok bool) {
+	km, _, ok = distance(from, to)
+	return km, ok
+}
+
 // DistanceToCall returns the great circle distance in km from the own locator to a call
 // sign's DXCC country reference point (see CountryLatLon) -- used for DX cluster spots,
 // which carry no locator of their own, only a call sign. Coarser than distance() above

@@ -130,6 +130,28 @@ func (s *Server) ft8CallGet() string {
 	return s.ft8Call
 }
 
+// ft8EffectiveCall is the call sign that applies to this HTTP request: a logged-in user's own
+// login name (Nutzer-Wunsch 2026-12-27: "als Call für FT8 das angemeldete Rufzeichen aus dem
+// Login des Users nutzen", ported from open705's identical login-is-the-callsign convention),
+// or the server's stored fallback (ft8CallGet/handleFt8Call) for LAN clients, which never log
+// in. editable reports whether the caller may still change the fallback themselves -- only
+// true when there is no login to derive a call from.
+func (s *Server) ft8EffectiveCall(r *http.Request) (call string, editable bool) {
+	if u := strings.ToUpper(strings.TrimSpace(auth.sessionUser(r))); u != "" {
+		return u, false
+	}
+	return s.ft8CallGet(), true
+}
+
+// ft8EffectiveCallForClient is ft8EffectiveCall for a WS client (ft8TxStart has no
+// *http.Request, only the id captured at the WS upgrade, see Server.clientLogin).
+func (s *Server) ft8EffectiveCallForClient(id uint64) string {
+	if u := strings.ToUpper(strings.TrimSpace(s.clientLogin(id))); u != "" {
+		return u
+	}
+	return s.ft8CallGet()
+}
+
 // handleFt8Tx: GET returns the FT8 transmit settings, call sign and locator
 // (everybody logged in may read them, to show the settings window and the
 // "CQ" button's state), POST changes the settings (admin only, see the route
@@ -166,17 +188,25 @@ func (s *Server) handleFt8Tx(w http.ResponseWriter, r *http.Request) {
 	if s.ft8CtyStatus != nil {
 		ctyCustom, ctyDate = s.ft8CtyStatus()
 	}
+	call, callEditable := s.ft8EffectiveCall(r)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"settings": s.ft8TxGetSettings(), "locator": loc, "call": s.ft8CallGet(), "logged": s.ft8LogCount(),
+		"settings": s.ft8TxGetSettings(), "locator": loc, "call": call, "callEditable": callEditable, "logged": s.ft8LogCount(),
 		"defaultComment": s.ft8DefaultComment(), "ctyCustom": ctyCustom, "ctyDate": ctyDate,
 	})
 }
 
-// handleFt8Call: POST {call} sets the own station's call sign (any logged-in
-// operator, not just an admin -- see handleFt8Tx's own comment).
+// handleFt8Call: POST {call} sets the fallback station call sign used for LAN clients/no login
+// (any such client, not just an admin -- see handleFt8Tx's own comment). A logged-in user's own
+// call comes from their login instead (ft8EffectiveCall, Nutzer-Wunsch 2026-12-27) and is not
+// theirs to override here -- the settings window already shows the field disabled for them, this
+// is the server-side half of that.
 func (s *Server) handleFt8Call(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, editable := s.ft8EffectiveCall(r); !editable {
+		http.Error(w, "das Rufzeichen kommt aus dem Login", http.StatusForbidden)
 		return
 	}
 	var req struct {
@@ -292,7 +322,7 @@ func ft8TxFailPayload(text string) []byte {
 func (s *Server) ft8TxStart(id uint64, errCh chan<- []byte, kind string, m clientMessage) {
 	t := &s.ft8tx
 	set := s.ft8TxGetSettings()
-	call := s.ft8CallGet()
+	call := s.ft8EffectiveCallForClient(id)
 	loc := ""
 	if s.ft8 != nil {
 		loc = strings.ToUpper(strings.TrimSpace(s.ft8.Locator()))
@@ -358,7 +388,14 @@ func (s *Server) ft8TxStart(id uint64, errCh chan<- []byte, kind string, m clien
 		parity = int((m.Slot + 1) % 2)
 	} else {
 		q.CQ()
-		parity = int((slotIdxOf(time.Now()) + 1) % 2)
+		switch m.CQSlot {
+		case "even":
+			parity = 0 // slots :00 and :30
+		case "odd":
+			parity = 1 // slots :15 and :45
+		default:
+			parity = int((slotIdxOf(time.Now()) + 1) % 2) // CQ goes in the next slot, whichever parity it has
+		}
 	}
 	t.gen++
 	gen := t.gen
@@ -601,7 +638,11 @@ func (s *Server) ft8TxFeed(gen uint64, idx int64, lines []ft8dec.Line) {
 // there is no per-client unicast in this server, only the shared hub).
 func (s *Server) ft8TxLogContacts(ownerID uint64, my, myGrid string, hz int, comment string, done []ft8tx.Contact) {
 	for _, c := range done {
-		s.ft8LogAppend(ft8LogRec{Call: c.Call, Grid: c.Grid, Sent: c.RptSent, Rcvd: c.RptRcvd, My: my, MyGrid: myGrid, Hz: hz, Comment: comment})
+		grid := c.Grid
+		if grid == "" && s.ft8 != nil { // the other station answered with a report: the locator it was heard with (the decoder window shows it) goes into the log
+			grid = s.ft8.GridOf(c.Call)
+		}
+		s.ft8LogAppend(ft8LogRec{Call: c.Call, Grid: grid, Sent: c.RptSent, Rcvd: c.RptRcvd, My: my, MyGrid: myGrid, Hz: hz, Comment: comment})
 		b, err := json.Marshal(map[string]any{"type": "ft8worked", "call": c.Call, "ownerId": ownerID})
 		if err == nil {
 			s.hub.Broadcast(b)
@@ -742,7 +783,7 @@ func (s *Server) handleFt8LogClear(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	call := s.ft8CallGet()
+	call, _ := s.ft8EffectiveCall(r)
 	n, err := ft8LogDeleteForCall(call)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -751,15 +792,13 @@ func (s *Server) handleFt8LogClear(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": n, "call": call})
 }
 
-// handleFt8Log sends the ADIF log of the currently configured call sign to
-// every logged-in user (Nutzer-Wunsch 2026-12-23: "ADIF log herunterladen
-// soll jeder Benutzer machen dürfen", then: "läd nur die qsos für das
-// eingestellte call richtig?" -- it didn't yet, fixed here) -- open890rc has
-// no per-user login-as-callsign the way open705 does, so the call sign
-// (global, see handleFt8Call) is what scopes this instead of the login,
-// same reasoning as ft8LogDeleteForCall.
+// handleFt8Log sends the ADIF log of the effective call sign to every logged-in user
+// (Nutzer-Wunsch 2026-12-23: "ADIF log herunterladen soll jeder Benutzer machen dürfen", then:
+// "läd nur die qsos für das eingestellte call richtig?" -- it didn't yet, fixed here). Since
+// 2026-12-27 open890rc, like open705, derives a logged-in user's own call from their login
+// (ft8EffectiveCall) -- only a LAN client/no login still falls back to the stored global call.
 func (s *Server) handleFt8Log(w http.ResponseWriter, r *http.Request) {
-	call := strings.ToUpper(strings.TrimSpace(s.ft8CallGet()))
+	call, _ := s.ft8EffectiveCall(r)
 	var sb strings.Builder
 	sb.WriteString("open890rc FT8 log\n<ADIF_VER:5>3.1.4 <PROGRAMID:8>open890rc <EOH>\n")
 	if b, err := os.ReadFile(ft8LogFile); err == nil {
@@ -821,7 +860,7 @@ func adifRecords(b string) []map[string]string {
 // worked for the one configured now, same scoping as handleFt8Log).
 func (s *Server) handleFt8Worked(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	call := strings.ToUpper(strings.TrimSpace(s.ft8CallGet()))
+	call, _ := s.ft8EffectiveCall(r)
 	calls := []string{}
 	if b, err := os.ReadFile(ft8LogFile); err == nil {
 		seen := map[string]bool{}
@@ -836,6 +875,44 @@ func (s *Server) handleFt8Worked(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"calls": calls})
+}
+
+// handleFt8Contacts: the FT8 LOG window's own table, newest first -- country and km computed
+// server-side (ft8dec.CallCountry/DistanceKm) since the plain ADIF record carries neither.
+// Scoped to the effective call of the request (ft8EffectiveCall: a logged-in user's own login,
+// else the stored fallback for LAN/no login), same convention as handleFt8Worked/handleFt8Log
+// (Nutzer-Wunsch 2026-12-27, "ebenso das FT8 LOG overview ... wie in open705" -- there is still
+// no separate "all users" CSV export admins get in open705, not asked for here).
+func (s *Server) handleFt8Contacts(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	type row struct {
+		Date    string `json:"date"`
+		Time    string `json:"time"`
+		Call    string `json:"call"`
+		Country string `json:"country"`
+		Grid    string `json:"grid"`
+		Km      int    `json:"km"`
+		MHz     string `json:"mhz"`
+		Sent    string `json:"sent"`
+		Rcvd    string `json:"rcvd"`
+	}
+	call, _ := s.ft8EffectiveCall(r)
+	rows := []row{}
+	if b, err := os.ReadFile(ft8LogFile); err == nil && call != "" {
+		recs := adifRecords(string(b))
+		for i := len(recs) - 1; i >= 0; i-- {
+			rec := recs[i]
+			if strings.ToUpper(rec["STATION_CALLSIGN"]) != call {
+				continue
+			}
+			x := row{Date: rec["QSO_DATE"], Time: rec["TIME_ON"], Call: rec["CALL"], Country: ft8dec.CallCountry(rec["CALL"]), Grid: rec["GRIDSQUARE"], MHz: rec["FREQ"], Sent: rec["RST_SENT"], Rcvd: rec["RST_RCVD"]}
+			if km, ok := ft8dec.DistanceKm(rec["MY_GRIDSQUARE"], rec["GRIDSQUARE"]); ok {
+				x.Km = km
+			}
+			rows = append(rows, x)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"call": call, "records": rows})
 }
 
 // ft8DefaultComment is the ADIF remark when the user has set none. First left

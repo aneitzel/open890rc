@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"log"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,6 +101,15 @@ func (d *Decoder) Locator() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.locator
+}
+
+// GridOf is the last locator heard from a call sign while the decoder runs ("" when none): the
+// log takes it for a contact whose own messages carried no locator (the other station answered
+// with a report instead) -- ported from open705 (Nutzer-Wunsch 2026-12-27).
+func (d *Decoder) GridOf(call string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.grids[strings.ToUpper(call)]
 }
 
 // annotate adds distance and direction to the lines of a slot and remembers the locators for later messages of the same station.
