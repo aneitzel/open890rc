@@ -9726,6 +9726,7 @@ function dxApplyClusterState(data) {
   if (document.activeElement !== dxPortInput) dxPortInput.value = dxClusterPort || "";
   if (document.activeElement !== dxCallsignInput) dxCallsignInput.value = dxClusterCallsign;
   dxAutoInput.checked = dxClusterAuto;
+  dxConnectButton.disabled = dxClusterAuto; // auto connect follows the radio session by itself (Nutzer-Wunsch 2026-12-28)
   // A later broadcast with error=="" (successful reconnect) must actively clear the old
   // error text, not just skip setting a new one -- without this `else` the stale error from
   // a PREVIOUS broadcast stayed on screen even once connected again (Nutzer-Report
@@ -9762,6 +9763,7 @@ dxConnectButton.addEventListener("click", () => {
   send({ type: "connectDxCluster", host, port, user: callsign, pass: dxPasswordInput.value });
 });
 dxAutoInput.addEventListener("change", () => {
+  dxConnectButton.disabled = dxAutoInput.checked;
   const host = dxHostInput.value.trim();
   const port = Math.max(1, Math.min(65535, Math.round(Number(dxPortInput.value) || 7300)));
   const callsign = dxCallsignInput.value.trim();
@@ -10434,3 +10436,44 @@ setTimeout(() => revealMain(true), 2500);
   }
   stack();
 })();
+
+// Own resize grip for the floating chat / FT8 / DX windows (Nutzer-Report 2026-12-28): the native
+// `resize: both` corner does not exist on iPad Safari, so the windows could not be resized there.
+// The grip sets the same inline width/height the native handle did, so the existing
+// ResizeObserver code keeps clamping and remembering the size.
+function addPanelResizeGrip(panel) {
+  if (!panel) return;
+  if (getComputedStyle(panel).position === "static") panel.style.position = "relative";
+  const grip = document.createElement("div");
+  grip.className = "panel-grip";
+  panel.appendChild(grip);
+  grip.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    grip.setPointerCapture(e.pointerId);
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const w0 = panel.offsetWidth;
+    const h0 = panel.offsetHeight;
+    const cs = getComputedStyle(panel);
+    const minW = parseFloat(cs.minWidth) || 120;
+    const minH = parseFloat(cs.minHeight) || 80;
+    const maxW = Math.max(minW, window.innerWidth - panel.getBoundingClientRect().left - 4);
+    const maxH = Math.max(minH, window.innerHeight - panel.getBoundingClientRect().top - 4);
+    const move = (ev) => {
+      panel.style.width = `${Math.min(maxW, Math.max(minW, w0 + ev.clientX - sx))}px`;
+      panel.style.height = `${Math.min(maxH, Math.max(minH, h0 + ev.clientY - sy))}px`;
+    };
+    const up = () => {
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", up);
+      grip.removeEventListener("pointercancel", up);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", up);
+    grip.addEventListener("pointercancel", up);
+  });
+}
+addPanelResizeGrip(chatPanel);
+addPanelResizeGrip(ft8Panel);
+addPanelResizeGrip(dxPanel);

@@ -7097,3 +7097,34 @@ body.ft8txing #tx-area-button::before {
     height: 100%;
   }
 }
+
+/* own resize grip of the chat / FT8 / DX windows (works with touch, unlike the native corner on iPad) */
+.chat-panel { resize: none; }
+.panel-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 28px; /* touch target; the visible mark is only the three dots (12px) */
+  height: 28px;
+  z-index: 5;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='%23ffffff' fill-opacity='.55'%3E%3Ccircle cx='9' cy='9' r='1.1'/%3E%3Ccircle cx='5' cy='9' r='1.1'/%3E%3Ccircle cx='9' cy='5' r='1.1'/%3E%3C/svg%3E") no-repeat right 3px bottom 3px / 12px 12px;
+}
+@media (max-width: 799px) {
+  #chat .panel-grip { display: none; } /* the phone chat always covers the waterfall area */
+}
+/* keep the bottom row clear of the resize grip's touch area (nothing may reach under it) */
+.chat-panel .ft8tx-row,
+.chat-panel .chat-form { padding-right: 32px; box-sizing: border-box; }
+/* FT8 settings: no empty status rows above the Schliessen button (Nutzer-Wunsch 2026-12-28) */
+#ft8-cty-status:empty,
+#ft8s-msg:empty { display: none; }
+#ft8-settings-close { margin-top: 0; }
+/* greyed-out buttons in the amp/DX action rows must look disabled (Nutzer-Wunsch 2026-12-28) */
+.amp-actions button:disabled { opacity: 0.35; cursor: default; filter: none; }
+/* DX settings: maximum age and size sliders side by side (Nutzer-Wunsch 2026-12-28) */
+.dx-row2 { display: flex; gap: 0.9rem; }
+.dx-row2 > label { flex: 1 1 0; min-width: 0; }
+/* DX settings: spot colour swatch at the right end of the "Spots im Spektrum anzeigen" row */
+.dx-spotcolor { margin-left: auto; }
