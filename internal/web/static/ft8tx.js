@@ -63,17 +63,21 @@
     errTimer = null;
 
   const mine = () => st.active && st.ownerId === myClientId;
-  // Nutzer-Wunsch 2026-12-28: "der wievielte versuch es ist" -- the counters only grow AFTER a transmission went out,
-  // so the call now going out (or queued for the next slot) is the done count + 1. 73/RR73 are not retried (1/2 sends), no counter there.
-  const attemptText = (m) => {
-    if (m.state === "CQ") return "Ruf " + Math.min((m.cqDone || 0) + 1, m.cqMax || 99) + " von " + (m.cqMax || "?") + "  \u00b7  ";
+  // Nutzer-Wunsch 2026-12-28: "der wievielte versuch es ist", as a badge in the FT8 window header (#ft8-attempt). The counters only grow
+  // AFTER a transmission went out, so the call now going out (or queued for the next slot) is the done count + 1. 73/RR73 are not
+  // retried (1/2 sends), no counter there.
+  const attemptLabel = (m) => {
+    if (!m.active) return "";
+    if (m.state === "CQ") return "CQ " + Math.min((m.cqDone || 0) + 1, m.cqMax || 99) + "/" + (m.cqMax || "?");
     if (!m.maxTries || m.state === "RR73 gesendet" || m.state === "73 gesendet") return "";
-    return (m.peer ? m.peer + "  \u00b7  " : "") + "Versuch " + Math.min((m.tries || 0) + 1, m.maxTries) + " von " + m.maxTries + "  \u00b7  ";
+    const step = { "Anruf": "Anruf", "Rapport gesendet": "Rapport", "Rapport R gesendet": "R-Rapport" }[m.state] || "";
+    return (step ? step + " " : "") + Math.min((m.tries || 0) + 1, m.maxTries) + "/" + m.maxTries;
   };
+  const attemptEl = document.getElementById("ft8-attempt");
   const describe = (m) => {
     if (!m.active) return "";
     const who = mine() ? "" : (m.owner || "?") + ": ";
-    return who + attemptText(m) + (m.txing ? "\u25cf " : "") + (m.msg || "") + "  \u00b7  " + m.state + "  \u00b7  " + m.hz + " Hz  \u00b7  " + parityText(m.parity);
+    return who + (m.txing ? "\u25cf " : "") + (m.msg || "") + "  \u00b7  " + m.state + "  \u00b7  " + m.hz + " Hz  \u00b7  " + parityText(m.parity);
   };
   const describeWait = (m) => {
     const who = mine() ? "" : (m.owner || "?") + ": ";
@@ -86,6 +90,11 @@
     cq.disabled = !ready || st.active;
     cq.classList.toggle("lit", mine() && st.state === "CQ");
     halt.disabled = !st.active;
+    if (attemptEl) {
+      const t = attemptLabel(st);
+      attemptEl.textContent = t;
+      attemptEl.hidden = !t;
+    }
     document.body.classList.toggle("ft8txing", !!(st.active && st.txing));
     info.classList.toggle("err", !!errText);
     info.classList.toggle("tx", !errText && !!st.txing);

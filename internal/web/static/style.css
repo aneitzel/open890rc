@@ -7147,3 +7147,17 @@ body.ft8txing #tx-area-button::before {
 /* the settings button takes over the "push to the right" auto margin, so it sits directly left of the slider */
 .head-settings-btn { margin-left: auto; }
 .head-settings-btn + .header-opacity-slider { margin-left: 0.4rem; }
+/* FT8 header: attempt counter of the running CQ / answer, right-aligned before the settings button */
+.ft8-attempt {
+  flex: none;
+  margin-left: auto;
+  padding: 0.05rem 0.55rem;
+  border-radius: 10px;
+  background: #8a5a14;
+  color: #ffd9a0;
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ft8-attempt[hidden] { display: none; }
+.ft8-attempt:not([hidden]) + .head-settings-btn { margin-left: 0.4rem; }
