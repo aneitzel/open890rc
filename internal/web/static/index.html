@@ -458,20 +458,52 @@
          dropdown" — see relocateRitXitKnobsForLayout), which sits in the
          same grid column as the Band/Mode/Filter dropdowns above and is
          otherwise empty on desktop now that TX EQ/RX EQ moved next to PROC. -->
+    <!-- Testweise an github.com/Get-That-Squirrel/strata-sdr angelehnter Knopf-Look (Nutzer-
+         Wunsch 2026-12-28, Screenshot eines gerändelten Drehknopfs): dort werden Regler als
+         QPainter-Pixmaps mit Rändel-Strichen am Rand gezeichnet -- hier als ring aus <line>-
+         Strichen (rit-knob-ticks) NACHGEBAUT, innerhalb derselben rotierenden Gruppe wie bisher,
+         dreht sich also wie ein echter geriffelter Knopf mit. Verhalten (Ziehen/langer Druck)
+         unverändert, nur das Aussehen der Scheibe geändert. -->
     <div class="rit-knob-wrap" id="rit-knob-wrap">
       <button type="button" id="rit-knob" class="rit-knob" title="Ein/Aus - drehen zum Einstellen / lange drücken für reset">
         <svg viewBox="0 0 100 100" class="rit-knob-svg" aria-hidden="true">
           <defs>
             <radialGradient id="rit-disc-grad" cx="50%" cy="34%" r="85%">
-              <stop offset="0%" stop-color="#4a4a4a" />
-              <stop offset="55%" stop-color="#343434" />
-              <stop offset="100%" stop-color="#242424" />
+              <stop offset="0%" stop-color="#5a5a5a" />
+              <stop offset="45%" stop-color="#363636" />
+              <stop offset="100%" stop-color="#1c1c1c" />
             </radialGradient>
           </defs>
-          <circle class="rit-knob-activering" cx="50" cy="50" r="46" fill="none" stroke="var(--accent)" stroke-width="2" />
+          <circle class="rit-knob-activering" cx="50" cy="50" r="49" fill="none" stroke="var(--accent)" stroke-width="2" />
           <g id="rit-knob-rotating" class="rit-knob-rotating">
-            <circle cx="50" cy="50" r="44" fill="url(#rit-disc-grad)" />
-            <circle cx="50" cy="20" r="3.4" fill="#fd8624" />
+            <g class="rit-knob-ticks">
+              <line x1="50.00" y1="10.00" x2="50.00" y2="2.00" />
+              <line x1="60.35" y1="11.36" x2="62.42" y2="3.64" />
+              <line x1="70.00" y1="15.36" x2="74.00" y2="8.43" />
+              <line x1="78.28" y1="21.72" x2="83.94" y2="16.06" />
+              <line x1="84.64" y1="30.00" x2="91.57" y2="26.00" />
+              <line x1="88.64" y1="39.65" x2="96.36" y2="37.58" />
+              <line x1="90.00" y1="50.00" x2="98.00" y2="50.00" />
+              <line x1="88.64" y1="60.35" x2="96.36" y2="62.42" />
+              <line x1="84.64" y1="70.00" x2="91.57" y2="74.00" />
+              <line x1="78.28" y1="78.28" x2="83.94" y2="83.94" />
+              <line x1="70.00" y1="84.64" x2="74.00" y2="91.57" />
+              <line x1="60.35" y1="88.64" x2="62.42" y2="96.36" />
+              <line x1="50.00" y1="90.00" x2="50.00" y2="98.00" />
+              <line x1="39.65" y1="88.64" x2="37.58" y2="96.36" />
+              <line x1="30.00" y1="84.64" x2="26.00" y2="91.57" />
+              <line x1="21.72" y1="78.28" x2="16.06" y2="83.94" />
+              <line x1="15.36" y1="70.00" x2="8.43" y2="74.00" />
+              <line x1="11.36" y1="60.35" x2="3.64" y2="62.42" />
+              <line x1="10.00" y1="50.00" x2="2.00" y2="50.00" />
+              <line x1="11.36" y1="39.65" x2="3.64" y2="37.58" />
+              <line x1="15.36" y1="30.00" x2="8.43" y2="26.00" />
+              <line x1="21.72" y1="21.72" x2="16.06" y2="16.06" />
+              <line x1="30.00" y1="15.36" x2="26.00" y2="8.43" />
+              <line x1="39.65" y1="11.36" x2="37.58" y2="3.64" />
+            </g>
+            <circle cx="50" cy="50" r="40" fill="url(#rit-disc-grad)" />
+            <circle cx="50" cy="20" r="3" fill="#fd8624" />
           </g>
         </svg>
       </button>
@@ -482,15 +514,41 @@
         <svg viewBox="0 0 100 100" class="rit-knob-svg" aria-hidden="true">
           <defs>
             <radialGradient id="xit-disc-grad" cx="50%" cy="34%" r="85%">
-              <stop offset="0%" stop-color="#4a4a4a" />
-              <stop offset="55%" stop-color="#343434" />
-              <stop offset="100%" stop-color="#242424" />
+              <stop offset="0%" stop-color="#5a5a5a" />
+              <stop offset="45%" stop-color="#363636" />
+              <stop offset="100%" stop-color="#1c1c1c" />
             </radialGradient>
           </defs>
-          <circle class="rit-knob-activering" cx="50" cy="50" r="46" fill="none" stroke="var(--accent)" stroke-width="2" />
+          <circle class="rit-knob-activering" cx="50" cy="50" r="49" fill="none" stroke="var(--accent)" stroke-width="2" />
           <g id="xit-knob-rotating" class="rit-knob-rotating">
-            <circle cx="50" cy="50" r="44" fill="url(#xit-disc-grad)" />
-            <circle cx="50" cy="20" r="3.4" fill="#fd8624" />
+            <g class="rit-knob-ticks">
+              <line x1="50.00" y1="10.00" x2="50.00" y2="2.00" />
+              <line x1="60.35" y1="11.36" x2="62.42" y2="3.64" />
+              <line x1="70.00" y1="15.36" x2="74.00" y2="8.43" />
+              <line x1="78.28" y1="21.72" x2="83.94" y2="16.06" />
+              <line x1="84.64" y1="30.00" x2="91.57" y2="26.00" />
+              <line x1="88.64" y1="39.65" x2="96.36" y2="37.58" />
+              <line x1="90.00" y1="50.00" x2="98.00" y2="50.00" />
+              <line x1="88.64" y1="60.35" x2="96.36" y2="62.42" />
+              <line x1="84.64" y1="70.00" x2="91.57" y2="74.00" />
+              <line x1="78.28" y1="78.28" x2="83.94" y2="83.94" />
+              <line x1="70.00" y1="84.64" x2="74.00" y2="91.57" />
+              <line x1="60.35" y1="88.64" x2="62.42" y2="96.36" />
+              <line x1="50.00" y1="90.00" x2="50.00" y2="98.00" />
+              <line x1="39.65" y1="88.64" x2="37.58" y2="96.36" />
+              <line x1="30.00" y1="84.64" x2="26.00" y2="91.57" />
+              <line x1="21.72" y1="78.28" x2="16.06" y2="83.94" />
+              <line x1="15.36" y1="70.00" x2="8.43" y2="74.00" />
+              <line x1="11.36" y1="60.35" x2="3.64" y2="62.42" />
+              <line x1="10.00" y1="50.00" x2="2.00" y2="50.00" />
+              <line x1="11.36" y1="39.65" x2="3.64" y2="37.58" />
+              <line x1="15.36" y1="30.00" x2="8.43" y2="26.00" />
+              <line x1="21.72" y1="21.72" x2="16.06" y2="16.06" />
+              <line x1="30.00" y1="15.36" x2="26.00" y2="8.43" />
+              <line x1="39.65" y1="11.36" x2="37.58" y2="3.64" />
+            </g>
+            <circle cx="50" cy="50" r="40" fill="url(#xit-disc-grad)" />
+            <circle cx="50" cy="20" r="3" fill="#fd8624" />
           </g>
         </svg>
       </button>

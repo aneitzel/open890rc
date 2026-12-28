@@ -2355,6 +2355,13 @@ main {
 .rit-knob-rotating.rit-knob-returning {
   transition: transform 0.25s ease-out;
 }
+/* Testweise an strata-sdr angelehnte Rändelung (Nutzer-Wunsch 2026-12-28) -- ein Ring aus
+   kurzen Strichen am Rand, dreht sich mit dem Knopf (liegt in derselben rotierenden Gruppe). */
+.rit-knob-ticks line {
+  stroke: rgba(210, 210, 210, 0.55);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
 .rit-knob-activering {
   opacity: 0;
   transition: opacity 0.2s;
@@ -3156,7 +3163,9 @@ main [inert] {
   }
   .waterfall-row {
     grid-area: wfrow;
-    margin-top: 1.5rem;
+    /* Nutzer-Wunsch 2026-12-28: Abstand zu den Buttons darüber um ca. 40% verringern (war 1.5rem
+       + 0.5rem row-gap = 32px gesamt, jetzt 0.7rem + row-gap = ca. 19px). */
+    margin-top: 0.7rem;
     /* Phone keeps everything centred as one cluster (base rule). Desktop:
        SPEC/speed/span on the left, the level slider + Auto on the right
        (Nutzer-Wunsch, 2026-10-09) — margin-left:auto on the first "right
@@ -6413,8 +6422,12 @@ main.controls-off #scope-toggle-button.active {
   border-bottom-width: 0;
   background: rgba(255, 70, 50, 0.22);
 }
-#ft8-wf-mark.taken::before {
-  content: "BELEGT";
+/* "BELEGT" ist jetzt ein echter Text-Knoten (.ft8-wf-mark-label, siehe ft8wf.js), kein
+   CSS-content mehr -- Nutzer-Report 2026-12-28, "BELEGT ist auch nicht übersetzt": die
+   automatische Übersetzung (i18n.js) ersetzt Textknoten/title/placeholder/aria-label, kann aber
+   nie in CSS-content hineinsehen. */
+.ft8-wf-mark-label {
+  display: none;
   position: absolute;
   left: 50%;
   top: 3px;
@@ -6426,6 +6439,9 @@ main.controls-off #scope-toggle-button.active {
   color: #ffb1a4;
   text-shadow: 0 0 2px #000;
   white-space: nowrap;
+}
+#ft8-wf-mark.taken .ft8-wf-mark-label {
+  display: block;
 }
 #ft8-wf-group {
   flex: none;

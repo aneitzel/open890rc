@@ -63,7 +63,7 @@
   const box = document.createElement("div");
   box.id = "ft8-wf";
   box.innerHTML =
-    '<canvas width="270" height="60" title="Klicken oder ziehen: auf dieser Frequenz senden"></canvas><div id="ft8-wf-mark"></div>' +
+    '<canvas width="270" height="60" title="Klicken oder ziehen: auf dieser Frequenz senden"></canvas><div id="ft8-wf-mark"><span class="ft8-wf-mark-label">BELEGT</span></div>' +
     [500, 1000, 1500, 2000, 2500].map((f) => `<span style="left:${((f - LO) / (HI - LO)) * 100}%">${f}</span>`).join("");
   cols.before(box);
   const canvas = box.querySelector("canvas"),
