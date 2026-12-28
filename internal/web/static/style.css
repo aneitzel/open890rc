@@ -2562,7 +2562,10 @@ main [inert] {
      own display:none when there's nothing to show, so the row just quietly
      has nothing in it rather than an empty flex box with no size cues. */
   .status-message.status-message-desktop:not(:empty) {
-    grid-area: status;
+    /* Nutzer-Wunsch 2026-12-28: "messages ... auf hoehe der busy LED" -- on the brand row (grid row 2) like the
+       LED, centred across the whole window (it is opaque and lies over the LED while shown). */
+    grid-row: 2;
+    grid-column: 1 / -1;
     /* Cancel the base rule's absolute-overlay-on-the-meter positioning
        (that one is tuned for .meter-block as its containing block, which
        this element — a direct child of main now — no longer has). */
