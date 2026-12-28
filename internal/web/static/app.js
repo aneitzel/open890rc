@@ -8562,6 +8562,7 @@ function ft8DragHandle(el) {
       e.target.closest(".header-opacity-slider") ||
       e.target.closest("#ft8-cq-filter") ||
       e.target.closest("#ft8-auto") ||
+      e.target.closest(".head-settings-btn") ||
       e.target.closest("#ft8-wf-group")
     )
       return;
@@ -8707,6 +8708,7 @@ function openFt8Settings() {
   window.hamrcFt8SettingsOpened?.(); // ft8tx.js: loads the TX settings/call sign/colors into the newly added fields
 }
 onLongPress(ft8Button, openFt8Settings);
+document.getElementById("ft8-settings-btn").addEventListener("click", openFt8Settings);
 document.getElementById("ft8-settings-close").addEventListener("click", () => {
   ft8SettingsOverlay.hidden = true;
 });
@@ -9252,7 +9254,7 @@ function dxDragHandle(el, onClick) {
     // sporadically worked) -- setPointerCapture() below redirects all further pointer events to
     // the head element, which stole the native click from the checkbox underneath whenever the
     // capture won the race against the browser's own click synthesis.
-    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min, .dxspot-head-toggle, .header-opacity-slider")) return;
+    if (!window.matchMedia("(min-width: 800px)").matches || e.target.closest(".chat-min, .dxspot-head-toggle, .header-opacity-slider, .head-settings-btn")) return;
     down = true;
     moved = false;
     sx = e.clientX;
@@ -9778,6 +9780,7 @@ function openDxSettings() {
   dxSettingsOverlay.hidden = false;
 }
 onLongPress(dxButton, openDxSettings);
+document.getElementById("dxspot-settings-btn").addEventListener("click", openDxSettings);
 document.getElementById("dxcluster-settings-close").addEventListener("click", () => {
   dxSettingsOverlay.hidden = true;
 });

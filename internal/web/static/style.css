@@ -7128,3 +7128,22 @@ body.ft8txing #tx-area-button::before {
 .dx-row2 > label { flex: 1 1 0; min-width: 0; }
 /* DX settings: spot colour swatch at the right end of the "Spots im Spektrum anzeigen" row */
 .dx-spotcolor { margin-left: auto; }
+/* settings button in the FT8 / DX spot window headers, left of the transparency slider */
+.head-settings-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+}
+.head-settings-btn:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+/* the settings button takes over the "push to the right" auto margin, so it sits directly left of the slider */
+.head-settings-btn { margin-left: auto; }
+.head-settings-btn + .header-opacity-slider { margin-left: 0.4rem; }
