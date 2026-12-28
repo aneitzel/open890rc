@@ -27,7 +27,7 @@
      github.com/tattsun/collie PR #34. -->
 <meta name="theme-color" content="#000">
 <link rel="preload" href="fonts/digital-7-mono.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="style.css?v=1.2.0-68">
+<link rel="stylesheet" href="style.css?v=1.2.0-78">
 </head>
 <body>
 <!-- See .top-edge in style.css for what this is and why. -->
@@ -630,7 +630,7 @@
     <!-- Desktop only: chat between the browsers connected to this server (chat.go, initChat in app.js). Small pill
          bottom left in the waterfall, click opens the panel; both can be dragged around over the waterfall. -->
     <div id="chat" class="chat" hidden>
-      <button type="button" id="chat-pill" class="chat-pill" title="Chat">Chat <span id="chat-count"></span></button>
+      <button type="button" id="chat-pill" class="chat-pill" title="Chat"><span class="chat-pill-label">Chat <span id="chat-count"></span></span></button>
       <div id="chat-panel" class="chat-panel" hidden>
         <div id="chat-head" class="chat-head">
           <span class="chat-title">Online:</span>
@@ -712,7 +712,7 @@
          always received and buffered client-side regardless, so turning it
          back on shows what came in while it was off, same as chat. -->
     <div id="dxspot" class="dxspot" hidden>
-      <button type="button" id="dxspot-pill" class="chat-pill" title="DX Spots">DX <span id="dxspot-count"></span></button>
+      <button type="button" id="dxspot-pill" class="chat-pill" title="DX Spots"><span class="chat-pill-label">DXCL <span id="dxspot-count"></span></span></button>
       <div id="dxspot-panel" class="chat-panel dxspot-panel" hidden>
         <div id="dxspot-head" class="chat-head">
           <span class="chat-title">DX Spots</span>
@@ -1419,22 +1419,10 @@
          Farben/Log sind weiterhin jeweils die eigene Wahl des Browsers (localStorage), nie an
          den Server gesendet ausser zusammen mit einem CQ/einer Antwort. -->
     <div class="ft8s-section">
-      <div class="overlay-caption">Sendepegel</div>
       <label title="ALC sollte bei FT8 kaum ausschlagen. Eine Hilfestellung ist Sendeleistung voll, ALC nur wenig.">
         <span>Sendepegel <span id="ft8s-levelv"></span></span>
         <input type="range" id="ft8s-level" min="0" max="100" step="1" value="60">
       </label>
-      <div class="overlay-caption">Ablauf</div>
-      <div class="ft8-row2">
-        <label>
-          <span>Anzahl CQ</span>
-          <input type="number" id="ft8s-cqmax" min="1" max="60" step="1" value="10">
-        </label>
-        <label>
-          <span>Wiederholungen</span>
-          <input type="number" id="ft8s-tries" min="2" max="10" step="1" value="5">
-        </label>
-      </div>
       <div class="ft8-row2">
         <label title="In welchem Zeitschlitz dein CQ gesendet wird. Automatisch = im nächsten Slot, egal welcher. :00/:30 oder :15/:45 = immer in dieser Art von Slot.">
           <span>CQ Slot</span>
@@ -1445,34 +1433,49 @@
           </select>
         </label>
         <label>
+          <span>Anzahl CQ</span>
+          <input type="number" id="ft8s-cqmax" min="1" max="60" step="1" value="10">
+        </label>
+      </div>
+      <div class="ft8-row2">
+        <label>
           <span>Reihenfolge</span>
           <select id="ft8s-order">
             <option value="snr">Stärkster</option>
             <option value="first">Erster</option>
           </select>
         </label>
+        <label>
+          <span>Wiederholungen</span>
+          <input type="number" id="ft8s-tries" min="2" max="10" step="1" value="5">
+        </label>
       </div>
-      <label>
-        <span>Ton bei erfolgreichem QSO</span>
-        <select id="ft8s-sound">
-          <option value="chime">Dreiklang</option>
-          <option value="bell">Glocke</option>
-          <option value="tada">Tada</option>
-          <option value="ding">Ding</option>
-          <option value="off">Aus</option>
-        </select>
-      </label>
-      <label>
-        <span>Ton bei Abbruch / keine Antwort</span>
-        <select id="ft8s-fail">
-          <option value="down">Abwärts-Zweiklang</option>
-          <option value="low">Doppel-Tief</option>
-          <option value="plop">Plopp</option>
-          <option value="off">Aus</option>
-        </select>
-      </label>
     </div>
     <div class="ft8s-section">
+      <div class="overlay-caption">Töne</div>
+      <div class="ft8-row2">
+        <label>
+          <span>QSO Erfolgreich</span>
+          <select id="ft8s-sound">
+            <option value="chime">Dreiklang</option>
+            <option value="bell">Glocke</option>
+            <option value="tada">Tada</option>
+            <option value="ding">Ding</option>
+            <option value="off">Aus</option>
+          </select>
+        </label>
+        <label>
+          <span>Abbruch / keine Antwort</span>
+          <select id="ft8s-fail">
+            <option value="down">Abwärts-Zweiklang</option>
+            <option value="low">Doppel-Tief</option>
+            <option value="plop">Plopp</option>
+            <option value="off">Aus</option>
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="ft8s-section no-divider">
       <div class="overlay-caption">Farben</div>
       <div class="ft8-colors">
         <label>
@@ -1494,17 +1497,17 @@
       </div>
     </div>
     <div class="ft8s-section">
-      <div class="overlay-caption">Log</div>
-      <label>
-        <span>ADIF Comment</span>
-        <input type="text" id="ft8s-comment" maxlength="100" autocomplete="off" spellcheck="false">
-      </label>
-      <button type="button" id="ft8s-logshow" class="ft8-log-clear-btn" title="Zeigt die FT8-Verbindungen des eingetragenen Rufzeichens">Log anzeigen</button>
+      <div class="ft8-row2 align-center">
+        <label>
+          <span>für ADIF Comment / Logbucheinträge</span>
+          <input type="text" id="ft8s-comment" maxlength="100" autocomplete="off" spellcheck="false">
+        </label>
+        <button type="button" id="ft8s-logshow" class="ft8-log-clear-btn" title="Zeigt die FT8-Verbindungen des eingetragenen Rufzeichens">Log anzeigen</button>
+      </div>
     </div>
     <div class="ft8s-section">
-      <div class="overlay-caption">Länder-DB <span id="ft8-cty-when" class="ft8-cty-when"></span></div>
+      <div class="overlay-caption">Update Länder-DB <span id="ft8-cty-when" class="ft8-cty-when"></span></div>
       <label title="cty.dat-Format (Amateur Radio Country Files von AD1C) - wird gespeichert (open890rc-cty.dat, gleiches Verzeichnis wie open890rc) und übersteht einen Neustart des Servers">
-        <span>cty.dat aktualisieren</span>
         <input type="file" id="ft8-cty-file" accept=".dat,.txt,text/plain">
       </label>
       <div class="ft8-cty-hint">Datei: cty.dat von <a href="https://www.country-files.com/" target="_blank" rel="noopener">country-files.com</a></div>
@@ -1678,6 +1681,14 @@
       <button type="button" id="dx-connect" data-i18n>verbinden</button>
       <span class="overlay-status" id="dx-status"></span>
     </div>
+    <div class="ft8s-section">
+      <div class="field-pair check-pair amp-port-pair">
+        <label class="overlay-checkbox" title="Spots oben im Spektrum anzeigen">
+          <input type="checkbox" id="dxcluster-settings-overlay-checkbox">
+          <span data-i18n>Im Spektrum</span>
+        </label>
+      </div>
+    </div>
     <label title="Spots älter als dieser Wert werden ausgeblendet, Farbe verblasst mit dem Alter">
       <span data-i18n>Maximales Alter eines Spots</span> <span class="ctrl-max" id="dxspot-age-value"></span>
       <input type="range" class="slider" id="dxspot-age-slider" min="5" max="60" step="5" value="30">
@@ -1692,7 +1703,7 @@
         <span data-i18n>UTC auf lokale Zeit</span>
       </label>
     </div>
-    <div class="ft8s-section">
+    <div class="ft8s-section no-divider">
       <div class="overlay-caption" data-i18n>Farben</div>
       <div class="ft8-colors">
         <label>
@@ -1928,12 +1939,12 @@
   </div>
 </div>
 
-<script src="i18n.js?v=1.2.0-68"></script>
-<script src="app.js?v=1.2.0-68"></script>
-<script src="ft8tx.js?v=1.2.0-68"></script>
-<script src="ft8wf.js?v=1.2.0-68"></script>
-<script src="audio.js?v=1.2.0-68"></script>
-<script src="waterfall.js?v=1.2.0-68"></script>
-<script src="bandplan.js?v=1.2.0-68"></script>
+<script src="i18n.js?v=1.2.0-78"></script>
+<script src="app.js?v=1.2.0-78"></script>
+<script src="ft8tx.js?v=1.2.0-78"></script>
+<script src="ft8wf.js?v=1.2.0-78"></script>
+<script src="audio.js?v=1.2.0-78"></script>
+<script src="waterfall.js?v=1.2.0-78"></script>
+<script src="bandplan.js?v=1.2.0-78"></script>
 </body>
 </html>

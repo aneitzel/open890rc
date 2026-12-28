@@ -28,7 +28,8 @@ func TestSender(t *testing.T) {
 		{"K1ABC W9XYZ EN52", "W9XYZ", "EN52"},
 		{"K1ABC W9XYZ -07", "W9XYZ", ""},
 		{"K1ABC W9XYZ RR73", "W9XYZ", ""}, // RR73 is no locator
-		{"CQ DL1ABC", "", ""},
+		{"CQ DL1ABC", "DL1ABC", ""},       // a CQ without a locator at all (Nutzer-Report 2026-12-28, HB10GBT) still ends in the call
+		{"CQ DX HB10GBT", "HB10GBT", ""},  // same with a DX/region word in between, also no locator
 	} {
 		call, grid := sender(c.text)
 		if call != c.call || grid != c.grid {

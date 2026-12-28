@@ -90,6 +90,16 @@ func sender(text string) (call, grid string) {
 			return strings.Trim(w[i-1], "<>"), w[i]
 		}
 	}
+	// Nutzer-Report 2026-12-28 ("HB10GBT, ich klicke auf Antworten aber die App reagiert nicht
+	// darauf"): a CQ with no locator at all ("CQ HB10GBT", or with a DX/region word in between
+	// like "CQ DX HB10GBT"/"CQ POTA HB10GBT") always ends in the caller's own sign, since a CQ
+	// never carries a report/RR73 after it -- the old code excluded EVERY CQ from the fallback
+	// below (to avoid misreading that DX/region word as the call via a fixed w[1]), but that
+	// left a bare, locator-less CQ with no call at all, which is why "Antworten" on it silently
+	// did nothing (window.hamrcFt8Reply's own `!l.call` guard, ft8tx.js).
+	if len(w) >= 2 && w[0] == "CQ" {
+		return strings.Trim(w[len(w)-1], "<>"), ""
+	}
 	if len(w) >= 2 && w[0] != "CQ" {
 		return strings.Trim(w[1], "<>"), ""
 	}

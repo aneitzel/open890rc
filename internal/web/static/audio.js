@@ -1911,8 +1911,19 @@
       // forceRelease (radio/connection just went away, or a half-built capture after a failed
       // start) has nothing worth draining to -- skip straight to closing below.
       if (encoder) {
+        // Nutzerfrage 2026-12-28 ("nach längerem TX ca 3 Sek oder mehr ist der Empfangston nach
+        // Loslassen weg"): a longer TX queues up a bigger backlog in this WebCodecs AudioEncoder
+        // (Opus mode) -- flush() has no timeout of its own, unlike the ws.bufferedAmount drain
+        // loop right below it (which already has one for exactly this "stuck/dead" reason). If
+        // flush() ever hangs on a big backlog (plausible on iOS Safari's comparatively young
+        // WebCodecs implementation), this whole async function parks forever on this line, and
+        // since applyMicState chains through micChain, EVERYTHING after it -- including the
+        // startPCM()/startOpus() that rebuilds the RX AudioContext (the iOS workaround this file
+        // documents elsewhere) -- never runs. A short TX has little to flush and likely never
+        // hits this; a longer one has more to lose. Race it against the same 2s cap instead of
+        // awaiting it unconditionally.
         try {
-          await encoder.flush(); // emits any buffered output through the output callback above
+          await Promise.race([encoder.flush(), new Promise((r) => setTimeout(r, 2000))]);
         } catch {
           // already closed/errored -- nothing left to flush
         }

@@ -7271,16 +7271,12 @@ function applyState(state) {
   // breakpoint change is handled separately (see e.g. chatSyncPhoneRect).
   if (!pillDefaultsSettled) {
     pillDefaultsSettled = true;
-    // Chat no longer needs this: closed+desktop is now a fixed tab on the right edge of the
-    // scope (CSS top:38% default, see .chat.tab), not a freely placed 2D pill (Nutzer-Wunsch
-    // 2026-12-22, ported from open705).
+    // Chat/DX no longer need this: closed+desktop is now a fixed tab on the right edge of the
+    // scope (CSS top:38%/58% default, see .chat.tab/.dxspot.tab), not a freely placed 2D pill
+    // (Nutzer-Wunsch 2026-12-22/2026-12-28, ported from open705).
     if (!ft8El.hidden && !ft8LoadPos(FT8_POS_KEY)) {
       const d = defaultPillPos(1);
       if (d) ft8Place(d.x, d.y);
-    }
-    if (!dxOpen && !dxLoadPos(DX_PILL_POS_KEY)) {
-      const d = defaultPillPos(2);
-      if (d) dxPlace(d.x, d.y);
     }
   }
 }
@@ -7782,6 +7778,13 @@ function chatApplyOpen() {
     chatSyncPhoneRect();
     return;
   }
+  // Nutzer-Report 2026-12-28: nach einem Ausflug in die Mobilansicht und zurück sass die
+  // geschlossene Pille breit mitten im Wasserfall statt schmal am rechten Rand --
+  // chatSyncPhoneRect setzt width/height auf die volle Wasserfall-Fläche (Telefon-Modus),
+  // aber nichts hat das beim Zurückwechseln auf Desktop je wieder zurückgesetzt, sodass diese
+  // Inline-Werte die normale CSS-Breite/-Höhe der Pille/des Panels dauerhaft überschrieben.
+  chatEl.style.width = "";
+  chatEl.style.height = "";
   if (!chatOpen) {
     chatRestoreTabPos();
     return;
@@ -8714,6 +8717,10 @@ const dxContinentChecksEl = document.getElementById("dxspot-continent-checks");
 const dxModeChecksEl = document.getElementById("dxspot-mode-checks");
 const dxCallFilter = document.getElementById("dxspot-call-filter");
 const dxOverlayCheckbox = document.getElementById("dxspot-overlay-checkbox");
+// Nutzer-Wunsch 2026-12-28: dieselbe Option auch in den DX-Cluster-Einstellungen (Server
+// Einstellungen), nicht nur im DX-Spot-Fenster selbst -- beide Checkboxen spiegeln denselben
+// Wert (dxApplyOverlayChecked unten hält sie synchron).
+const dxSettingsOverlayCheckbox = document.getElementById("dxcluster-settings-overlay-checkbox");
 const dxAgeSlider = document.getElementById("dxspot-age-slider");
 const dxAgeValueEl = document.getElementById("dxspot-age-value");
 const dxSizeSlider = document.getElementById("dxspot-size-slider");
@@ -8814,9 +8821,13 @@ try {
     dxOpen = saved === null ? true : saved === "1"; // default: open the first time ever enabled
   }
 } catch (e) {}
+// Nutzer-Wunsch 2026-12-28: wer DX-Cluster aktiviert, soll die Spots automatisch auch im
+// Spektrum sehen -- Default an, gleiche Konvention wie dxLocalTime unten (nur ein ausdrücklich
+// gespeichertes "0" schaltet es ab, ein Browser der das noch nie angefasst hat startet an).
 try {
-  dxOverlayCheckbox.checked = localStorage.getItem(DX_OVERLAY_KEY) === "1";
+  dxOverlayCheckbox.checked = localStorage.getItem(DX_OVERLAY_KEY) !== "0";
 } catch (e) {}
+dxSettingsOverlayCheckbox.checked = dxOverlayCheckbox.checked;
 // UTC-auf-lokale-Zeit (Nutzer-Wunsch 2026-12-06, Default auf an geändert 2026-12-07): cluster
 // spot times are UTC; this just controls how dxFormatTime() renders them, nothing server-side
 // changes. dxIsLocalTime() is a plain top-level function (not let/const), so it also reaches
@@ -8918,13 +8929,17 @@ dxButton.addEventListener("click", () => {
   } catch (e) {}
   dxApplyEnabled();
 });
-dxOverlayCheckbox.addEventListener("change", () => {
+function dxApplyOverlayChecked(on) {
+  dxOverlayCheckbox.checked = on;
+  dxSettingsOverlayCheckbox.checked = on;
   try {
-    localStorage.setItem(DX_OVERLAY_KEY, dxOverlayCheckbox.checked ? "1" : "0");
+    localStorage.setItem(DX_OVERLAY_KEY, on ? "1" : "0");
   } catch (e) {}
-  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnabled && dxOverlayCheckbox.checked);
+  if (window.hamrcSetDXSpotOverlayActive) window.hamrcSetDXSpotOverlayActive(dxEnabled && on);
   dxRender();
-});
+}
+dxOverlayCheckbox.addEventListener("change", () => dxApplyOverlayChecked(dxOverlayCheckbox.checked));
+dxSettingsOverlayCheckbox.addEventListener("change", () => dxApplyOverlayChecked(dxSettingsOverlayCheckbox.checked));
 function dxUpdateAgeLabel() {
   dxAgeValueEl.textContent = `${dxAgeSlider.value} min`;
 }
@@ -9159,24 +9174,35 @@ function dxLoadPos(key) {
   }
   return null;
 }
+// Minimized: a tab fixed to the right edge, same as the chat pill (Nutzer-Wunsch 2026-12-28,
+// "soll genauso eine Pille werden wie der Chat rechts") -- only its height (top) is remembered/
+// draggable, not a free 2D position any more (see dxDragHandle's !dxOpen branch below).
+function dxRestoreTabPos() {
+  dxEl.style.left = "auto";
+  dxEl.style.right = "0";
+  dxEl.style.bottom = "";
+  dxEl.style.top = "";
+  try {
+    const p = JSON.parse(localStorage.getItem(DX_PILL_POS_KEY) || "null");
+    if (p && Number.isFinite(p.y)) dxEl.style.top = `${p.y}px`;
+  } catch (e) {}
+}
 function dxApplyOpen() {
   try {
     localStorage.setItem(DX_OPEN_KEY, dxOpen ? "1" : "0");
   } catch (e) {}
   dxPanel.hidden = !dxOpen;
   dxPill.hidden = dxOpen;
-  // Each of panel/pill applies its OWN remembered position when it becomes the visible one, so
-  // dragging one never overwrites where the other was left (see DX_PILL_POS_KEY's own comment).
-  // Falls back to the pill's RIT/XIT default spot (defaultPillPos, Nutzer-Wunsch 2026-12-09)
-  // the first time it's ever shown, or just re-clamps the current position if even that isn't
-  // available.
-  const p = dxLoadPos(dxPosKeyForState());
-  if (p) dxPlace(p.x, p.y);
-  else {
-    const d = !dxOpen ? defaultPillPos(2) : null;
-    if (d) dxPlace(d.x, d.y);
-    else dxClamp();
+  dxEl.classList.toggle("tab", !dxOpen);
+  if (!dxOpen) {
+    dxRestoreTabPos();
+    return;
   }
+  // The open panel applies its OWN remembered position (unaffected by the pill becoming a
+  // fixed-right tab above) -- re-clamps the current position if none is saved yet.
+  const p = dxLoadPos(DX_POS_KEY);
+  if (p) dxPlace(p.x, p.y);
+  else dxClamp();
 }
 function dxClamp() {
   const wrap = dxEl.parentElement;
@@ -9221,6 +9247,15 @@ function dxDragHandle(el, onClick) {
     if (!down) return;
     if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
     moved = true;
+    if (!dxOpen) {
+      // The closed tab sits fixed on the right edge (CSS): only its height (top) can be
+      // dragged, same as the chat pill (Nutzer-Wunsch 2026-12-28).
+      const wrap = dxEl.parentElement;
+      const y = Math.min(Math.max(0, wrap.clientHeight - dxEl.offsetHeight), Math.max(0, oy + e.clientY - sy));
+      dxEl.style.top = `${y}px`;
+      dxEl.style.bottom = "auto";
+      return;
+    }
     dxPlace(ox + e.clientX - sx, oy + e.clientY - sy);
   });
   el.addEventListener("pointerup", () => {
@@ -9228,7 +9263,8 @@ function dxDragHandle(el, onClick) {
     down = false;
     if (moved) {
       try {
-        localStorage.setItem(dxPosKeyForState(), JSON.stringify({ x: parseFloat(dxEl.style.left), y: parseFloat(dxEl.style.top) }));
+        const val = dxOpen ? { x: parseFloat(dxEl.style.left), y: parseFloat(dxEl.style.top) } : { y: parseFloat(dxEl.style.top) };
+        localStorage.setItem(dxPosKeyForState(), JSON.stringify(val));
       } catch (e) {}
     } else if (onClick) {
       onClick();

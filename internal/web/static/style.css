@@ -5946,21 +5946,48 @@ main.controls-off #scope-toggle-button.active {
   /* Closed chat: a tab fixed to the right edge of the scope (vertical lettering with the
      number of browsers), only its height (top) can be moved (Nutzer-Wunsch 2026-12-22, ported
      from open705: "sitzt nun fest im Spektrum rechts als Pille"). */
-  .chat.tab { left: auto; right: 0; bottom: auto; top: 38%; }
-  .chat.tab .chat-pill {
-    writing-mode: vertical-rl;
-    padding: 0.75rem 0.3rem;
+  /* Nutzer-Report 2026-12-28 (iPad/Safari, Foto): die Pille war an der Seite teils
+     abgeschnitten/unlesbar -- vermutlich eine Safari-Eigenheit von writing-mode:vertical-rl in
+     Kombination mit der absolut positionierten rechten Kante (right:0) des Eltern-.chat.tab,
+     wo WebKit das Box-Modell/die Offsets uneinheitlich zur gedrehten Darstellung berechnet.
+     Fix: die drehende writing-mode sitzt jetzt NUR noch auf einem inneren, zentrierten Span
+     (.chat-pill-label) -- der Button selbst behält eine normale, ungedrehte Box mit fester
+     Breite/Höhe, die Position (right:0 am Elternelement) bleibt davon unberührt. In Chromium
+     (dieser Sandbox) liess sich das ursprüngliche Problem nicht nachstellen, daher nur anhand
+     des Fotos diagnostiziert -- am echten iPad noch zu bestätigen. */
+  /* Nutzer-Wunsch 2026-12-28: der DX-Cluster-Fenster bekommt beim Minimieren dieselbe
+     rechtsbündige Reiter-Pille wie der Chat (statt der bisherigen frei platzierbaren 2D-Pille)
+     -- gleiche Regeln, nur eine andere feste top-Position, damit sich beide Reiter (Chat/DX)
+     nicht überlappen, falls beide gleichzeitig minimiert sind. */
+  .chat.tab,
+  .dxspot.tab { left: auto; right: 0; bottom: auto; }
+  .chat.tab { top: 38%; }
+  .dxspot.tab { top: 58%; }
+  .chat.tab .chat-pill,
+  .dxspot.tab .chat-pill {
+    width: 1.7rem;
+    min-height: 5.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.3rem 0;
     border-radius: 6px 0 0 6px;
     border-right: 0;
     cursor: pointer;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    font-size: 0.72rem;
     background: rgba(24, 32, 42, 0.88);
     color: rgba(255, 255, 255, 0.72);
     border-color: rgba(120, 170, 210, 0.45);
   }
-  .chat.tab .chat-pill:hover { background: rgba(34, 46, 60, 0.95); color: #fff; }
+  .chat.tab .chat-pill-label,
+  .dxspot.tab .chat-pill-label {
+    writing-mode: vertical-rl;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-size: 0.72rem;
+    white-space: nowrap;
+  }
+  .chat.tab .chat-pill:hover,
+  .dxspot.tab .chat-pill:hover { background: rgba(34, 46, 60, 0.95); color: #fff; }
   .chat-panel[hidden] { display: none; }
   .chat-panel {
     /* the user drags the bottom right corner to size it (native resize handle, size remembered by initChat) */
@@ -6349,6 +6376,19 @@ main.controls-off #scope-toggle-button.active {
   background: rgba(255, 120, 100, 0.08);
   pointer-events: none;
 }
+/* Nutzer-Wunsch 2026-12-28: der gedämpfte Rahmen allein ging im Wasserfall-Gewusel unter --
+   eine helle, durchgezogene Linie genau auf der gewählten Sendefrequenz fällt unabhängig vom
+   Untergrund sofort ins Auge, der gestrichelte Rahmen zeigt weiter nur die Bandbreite. */
+#ft8-wf-mark::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #fff;
+}
 #ft8-wf span {
   position: absolute;
   bottom: 0;
@@ -6580,8 +6620,12 @@ body.ft8txing #tx-area-button::before {
    and Wiederholungen+Anzahl CQ sit side by side (screenshot), the admin-only TX section and the
    log/comment section are plain blocks, hidden entirely for non-admins. */
 .ft8-settings-panel {
+  /* So breit wie #audio-overlay/#connect-overlay (Nutzer-Wunsch 2026-12-28), gleiches
+     responsives Muster. */
+  width: min(90vw, 420px);
   max-height: 85dvh;
   overflow-y: auto;
+  box-sizing: border-box;
 }
 .ft8-row2 {
   display: flex;
@@ -6719,6 +6763,18 @@ body.ft8txing #tx-area-button::before {
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   padding-top: 0.5rem;
   margin-top: 0.3rem;
+}
+/* Nutzer-Wunsch 2026-12-28: kein Trennstrich zwischen "Töne" und "Farben" (Farben direkt
+   danach, ohne den sonst üblichen Abschnitts-Rand). */
+.ft8s-section.no-divider {
+  border-top: none;
+  padding-top: 0;
+}
+/* Nutzer-Wunsch 2026-12-28: "Log anzeigen" sass tiefer als das Eingabefeld daneben --
+   align-items:flex-end (die normale .ft8-row2-Ausrichtung) passt bei einem einzeiligen Label
+   (ADIF Comment) nicht zu einem Button ohne eigenes Label obendrüber. */
+.ft8-row2.align-center {
+  align-items: center;
 }
 /* Abstand zum Schliessen-Button (Nutzer-Report, Screenshot 2026-12-23): der Log-löschen-Button
    ist das letzte Element vor #ft8s-msg/.overlay-actions und sass ohne das direkt darüber. */
