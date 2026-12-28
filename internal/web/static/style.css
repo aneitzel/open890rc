@@ -2520,6 +2520,8 @@ main [inert] {
        rounded top edge (Nutzer-Report, 2026-10-08, screenshot). 0 here
        just leaves the full 1.5rem padding as the gap. */
     margin-top: 0;
+    /* Nutzer-Wunsch 2026-12-28: Abstand zur KENWOOD-Logo-Zeile verringern (war 1rem row-gap). */
+    margin-bottom: -0.7rem;
   }
   /* ~3x its natural width (Nutzer-Wunsch, 2026-10-08) — desktop only, a
      global rule here overflowed the phone status row badly (found live,
@@ -2789,7 +2791,13 @@ main [inert] {
        exact box from widening the gap above/below it — both wrong once
        the model text is two stacked lines here. */
     height: auto;
-    margin: 0;
+    /* Nutzer-Wunsch 2026-12-28: Abstand zur Frequenzanzeige-/Meter-/Audioscope-Zeile verringern
+       -- nur dieser eine Zeilenabstand, nicht der globale row-gap (0.5rem), der auch alle
+       anderen Zeilen betrifft. Der grösste Teil des sichtbaren Abstands kommt nicht vom
+       row-gap selbst (nur 0.5rem), sondern von internem Freiraum der Meter-/Frequenz-/
+       Audioscope-Zellen (Font-Metrik, SVG-Innenabstand) -- deshalb ein deutlich grösserer
+       negativer Wert als der row-gap allein nahelegen würde. */
+    margin: 0 0 -1.8rem;
   }
   /* 1.5x the phone size (Nutzer-Wunsch, 2026-10-09 — was 2x, "1.5 faktor
      anwenden" once the operator could actually see the doubled version

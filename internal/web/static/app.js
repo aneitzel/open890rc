@@ -1705,6 +1705,10 @@ function setTX(enabling) {
   }
   myTX = false;
   paintTxButton();
+  // Nutzerfrage 2026-12-28 ("Ton bleibt nach TX stumm, hilft nur Antippen"): this release IS a
+  // real user gesture -- call it synchronously, here, before syncMicNow()'s own awaited drain
+  // delay costs us that gesture window (see hamrcPrimeRxRestart's own comment in audio.js).
+  if (window.hamrcPrimeRxRestart) window.hamrcPrimeRxRestart();
   txReleasePending = true;
   Promise.resolve(syncMicNow())
     .catch((e) => console.error("audio: TX release drain failed", e))
@@ -1729,6 +1733,7 @@ let txHoldMode = true; // default: TX only while held; only a stored "0" means t
 try {
   if (localStorage.getItem(TX_HOLD_KEY) === "0") txHoldMode = false;
 } catch (_) {}
+let txHoldStartedAt = 0; // diagnose-logging only (2026-12-28), see the pointerdown/release listeners below
 for (const btn of txButtons) {
   btn.addEventListener("click", (e) => {
     if (txHoldMode) return; // handled by the pointer events below
@@ -1746,10 +1751,25 @@ for (const btn of txButtons) {
       btn.setPointerCapture(e.pointerId);
     } catch (_) {}
     pttHeld = true;
+    txHoldStartedAt = performance.now(); // diagnose-logging only, see the release listener below
     setTX(true);
   });
+  // Nutzerfrage 2026-12-28 ("wenn TX Taste auf toggle steht, anstatt Druck bei TX geht es"): a
+  // separate touchend listener was tried here too (theory: Safari might only honor touchend/
+  // click/keydown for its audio-autoplay gesture check, not bare pointerup/pointercancel/
+  // lostpointercapture) -- confirmed on a real device to NOT help (ctxState stayed "suspended"
+  // regardless), while doubling the RX rebuild work on every single release (touchend fires
+  // moments after pointerup for the same physical release, each triggering its own full
+  // stop(true)+ensurePlayer() cycle) -- a real, measured slowdown for zero benefit, removed
+  // again. The underlying "needs a touch after a long TX hold" limitation remains open; toggle
+  // mode (a real click, not a held-then-released pointer) avoids it per the operator's own report.
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) {
     btn.addEventListener(ev, () => {
+      // Diagnose-Logging 2026-12-28 (Nutzer-Wunsch "protokolliere mal"): soll klären, ob ein
+      // längeres Halten der TX-Taste das Loslassen als pointercancel/lostpointercapture statt
+      // als sauberes pointerup ausliefert (Verdacht: nur ein echtes pointerup zählt für Safaris
+      // Autoplay-Gestenprüfung) -- siehe audio.js's eigenes Log direkt danach für das Ergebnis.
+      console.log(`[audio-diag] TX release event=${ev} heldMs=${Math.round(performance.now() - txHoldStartedAt)}`);
       if (txHoldMode) pttRelease();
     });
   }

@@ -661,6 +661,22 @@
     const dest = audioCtx.createMediaStreamDestination();
     streamAudioEl.srcObject = dest.stream;
     audioCtx.resume().catch(() => {});
+    // Nutzerfrage 2026-12-28, bestätigt per echtem Gerätelog (iPhone, Safari Remote Inspector):
+    // nach einem sauberen pointerup (kein pointercancel, Geste also eigentlich gültig) blieb
+    // audioCtx.state="suspended" auch 386ms später noch, obwohl streamAudioEl.play() selbst
+    // erfolgreich war (elPaused=false) -- resume() allein reicht auf diesem Gerät/dieser Safari-
+    // Version offenbar nicht zuverlässig. Der klassische, weit verbreitete iOS-Unlock-Kniff
+    // (einen kurzen stillen Buffer SOFORT, synchron in der Geste abspielen, z.B. von Howler.js/
+    // Tone.js genutzt) ist robuster als resume() alleine -- rein stumm, hörbar ändert sich nichts.
+    try {
+      const unlockBuf = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+      const unlockSrc = audioCtx.createBufferSource();
+      unlockSrc.buffer = unlockBuf;
+      unlockSrc.connect(audioCtx.destination);
+      unlockSrc.start(0);
+    } catch (e) {
+      console.warn("audio: silent-buffer unlock failed", e);
+    }
     streamAudioEl.play().catch((e) => {
       // Autoplay blocked (page just loaded, no user gesture yet, or too long
       // ago, e.g. audio auto-started after a radio power-on) — armAudioUnlock
@@ -712,11 +728,13 @@
     const resumed = audioCtx.resume().catch(() => {});
     const played = streamAudioEl.play().catch(() => {});
     Promise.all([resumed, played]).then(() => {
+      console.log(`[audio-diag] onUnlockGesture: audioRunning=${audioRunning()}`);
       if (audioRunning() || !audioCtx) disarmAudioUnlock();
     });
   }
   function armAudioUnlock() {
     if (unlockArmed || audioRunning()) return;
+    console.log("[audio-diag] armAudioUnlock: audio not running, waiting for the next touch/click/keydown");
     unlockArmed = true;
     for (const ev of UNLOCK_EVENTS) document.addEventListener(ev, onUnlockGesture, true);
   }
@@ -813,8 +831,23 @@
     }
     rxGainNode = null;
     if (audioCtx) {
-      audioCtx.close();
+      // Nutzerfrage 2026-12-28, Gerätelog (iPhone): selbst der klassische Silent-Buffer-Unlock-
+      // Trick half nicht, ctxState blieb "suspended" -- neue Theorie: das synchrone Schliessen
+      // des ALTEN AudioContext (native AVAudioSession-Teardown) direkt im selben Tick, in dem
+      // ensurePlayer() den NEUEN erstellt/resumed, könnte auf iOS kollidieren (native Seite, kein
+      // reines JS-Gesten-Problem). close() hier daher um einen echten Makrotask verzögert, damit
+      // der neue Context seine eigene, Geste-kritische resume()/play()-Sequenz zuerst komplett
+      // durchläuft, bevor die alte Session überhaupt abgebaut wird. Kurze Überlappung zweier
+      // Contexts (~50ms) ist unproblematisch, iOS erlaubt mehrere gleichzeitig.
+      const oldCtx = audioCtx;
       audioCtx = null;
+      setTimeout(() => {
+        try {
+          oldCtx.close();
+        } catch {
+          // already closed
+        }
+      }, 50);
     }
     resetResampler();
     streamAudioEl.pause();
@@ -2084,10 +2117,86 @@
     // Not with a warm mic: the mic stays open anyway, and rebuilding RX
     // would only disturb a Bluetooth link once more.
     if (micKeepWarm) return;
+    // Nutzerfrage 2026-12-28 ("Ton bleibt nach TX stumm, hilft nur Antippen; mit 'TX offen
+    // halten' geht's, aber leiser"): hamrcPrimeRxRestart (unten) rebuilds RX eagerly, straight
+    // from the real TX-release gesture (app.js's setTX), BEFORE the await above's drain delay
+    // -- exactly the gesture/microtask window ensurePlayer's own comment says Safari requires.
+    // If that already ran for this exact release, either wait for it (still in flight) or skip
+    // doing it again here: a SECOND rebuild at this point would happen outside any gesture
+    // (this is a plain continuation after awaited setTimeouts), undoing the whole point and
+    // bringing back the "needs a tap" bug one cycle later.
+    if (primingPromise) {
+      console.log("[audio-diag] applyMicState: awaiting an in-flight prime");
+      await primingPromise;
+      return;
+    }
+    // Nutzerfrage 2026-12-28 ("bei längerem TX als 3-5 Sek ist der Ton wieder aus"): this used
+    // to be a 4s freshness window (performance.now() < primedUntil) -- too short. A longer TX
+    // leaves a bigger backlog for stopMicStreaming's own drain above (its encoder.flush() AND
+    // ws.bufferedAmount wait loop each cap at up to 2s, one after the other, so a slow real
+    // drain can legitimately take close to 4s even without hitting either cap) -- by the time
+    // this line ran, the window had already expired, so this fired a SECOND, gesture-less
+    // rebuild that undid the one from hamrcPrimeRxRestart and brought the "needs a tap" bug
+    // right back, specifically for longer transmissions. There is no real deadline here: if
+    // priming ever succeeded (primedOk, consumed once below) and RX is confirmed actually
+    // running right now, that is good regardless of how long stopMicStreaming's drain took.
+    if (primedOk && audioRunning()) {
+      console.log("[audio-diag] applyMicState: prime already ok, skipping a second rebuild");
+      primedOk = false;
+      return;
+    }
+    console.log("[audio-diag] applyMicState: falling back to its own (gesture-less) rebuild");
     const mode = activeMode;
     if (mode === "pcm") await startPCM();
     else if (mode === "opus") await startOpus();
   }
+  // Called synchronously from the real TX-release gesture (app.js's setTX), not awaited there --
+  // see applyMicState's own comment above for why this needs to happen HERE, this early, instead
+  // of only at the end of the (awaited, gesture-detached) mic-teardown chain.
+  let primingPromise = null;
+  let primedOk = false;
+  window.hamrcPrimeRxRestart = function () {
+    // Nutzerfrage 2026-12-28 ("wenn TX Taste auf toggle steht ... geht es"): app.js now also
+    // calls this again from the button's own touchend (a separate, independent native event,
+    // not suppressed by pointerdown's preventDefault and the one UNLOCK_EVENTS entry Safari
+    // seems to actually honor) -- but by the time that second call runs, THIS function's own
+    // first call has very likely already run stop(true) moments earlier, which nulls activeMode
+    // synchronously, before ensurePlayer's async work re-sets it. Checking activeMode here would
+    // make this second, more-likely-to-actually-work call bail out on nothing to do. lastActiveMode
+    // (set at the END of startPCMNow/startOpusNow, same place) still holds the mode from before
+    // this cycle started and survives that gap, so check that instead.
+    if (micKeepWarm || !lastActiveMode) return; // nothing to rebuild / warm mic never needed this
+    // Nutzerfrage 2026-12-28 ("der Ton ist jetzt immer da, aber leise wie bei 'TX offen
+    // halten'"): rebuilding RX this early (good, keeps the gesture) used to happen BEFORE the
+    // microphone hardware track was actually stopped (stopMicStreaming/releaseMicCapture, still
+    // pending in applyMicState's own awaited drain) -- iOS puts a freshly created AudioContext
+    // into its quieter record+playback routing for its whole lifetime if the mic is still "hot"
+    // at the moment it starts, exactly like the always-warm-mic option. Stopping the raw
+    // hardware track here, synchronously, before the rebuild, gets the audio session back to
+    // plain playback first; the encoder flush/socket drain in stopMicStreaming (still running
+    // in parallel) only need the ALREADY-captured audio, not the live hardware track, so nothing
+    // in flight is lost. releaseMicCapture() still runs its own (now redundant, harmless)
+    // track.stop() moments later -- stopping an already-stopped MediaStreamTrack is a no-op.
+    if (micStream) micStream.getTracks().forEach((t) => t.stop());
+    primedOk = false; // a fresh attempt for this release -- don't let an unconsumed old one apply here
+    const mode = lastActiveMode;
+    const primeStartedAt = performance.now();
+    primingPromise = (mode === "pcm" ? startPCM() : startOpus())
+      .then(() => {
+        primedOk = audioRunning();
+        // Diagnose-Logging 2026-12-28 (Nutzer-Wunsch "protokolliere mal", zusammen mit app.js's
+        // eigenem "[audio-diag] TX release event=..."-Log): zeigt, ob der eager-Neuaufbau
+        // tatsächlich zum Laufen kam (primedOk) -- wenn ja trotz eines pointercancel/
+        // lostpointercapture statt eines sauberen pointerup, wäre die Ereignistyp-Theorie
+        // widerlegt; bleibt es bei pointercancel/lostpointercapture konsequent false, bestätigt
+        // das genau diese Theorie.
+        console.log(`[audio-diag] RX prime ${mode} took ${Math.round(performance.now() - primeStartedAt)}ms, audioRunning=${primedOk}, ctxState=${audioCtx && audioCtx.state}, elPaused=${streamAudioEl.paused}`);
+      })
+      .catch((e) => console.log(`[audio-diag] RX prime ${mode} failed`, e))
+      .finally(() => {
+        primingPromise = null;
+      });
+  };
   // Opens the mic chain ahead of time (keep-warm option). Silent on failure:
   // a permission prompt nobody asked for must not turn into an alert.
   function warmMic() {
