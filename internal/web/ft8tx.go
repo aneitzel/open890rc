@@ -294,7 +294,7 @@ func (s *Server) ft8TxMsg() []byte {
 		m["state"], m["msg"], m["peer"] = t.q.St.String(), msg, t.q.Peer
 		m["call"], m["hz"], m["parity"] = t.call, t.hz, t.parity
 		m["notice"], m["noticeSeq"] = t.q.Notice, t.q.NoticeSeq
-		m["cqDone"], m["cqMax"], m["tries"], m["maxTries"] = t.q.CQMax-t.q.CQLeft(), t.q.CQMax, t.q.Tries(), t.q.MaxTries
+		m["cqDone"], m["cqMax"], m["tries"], m["maxTries"] = t.q.CQMax-t.q.CQLeft(), t.q.CQMax, t.q.Tries(), t.q.TryLimit()
 		m["ownerId"] = t.ownerID
 	}
 	ownerID := t.ownerID

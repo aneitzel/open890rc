@@ -235,6 +235,14 @@ func (q *QSO) startWith(c caller, queued bool) {
 func (q *QSO) CQLeft() int { return q.cqLeft }
 func (q *QSO) Tries() int  { return q.tries }
 
+// TryLimit is how often the message of the running state may go out without an answer (a station that waited its turn gets fewer tries).
+func (q *QSO) TryLimit() int {
+	if q.tryLimit > 0 {
+		return q.tryLimit
+	}
+	return q.MaxTries
+}
+
 // Active reports whether there is something to send or to wait for.
 func (q *QSO) Active() bool { return q.St != Idle && q.St != Finished }
 

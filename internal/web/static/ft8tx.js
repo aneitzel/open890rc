@@ -63,10 +63,17 @@
     errTimer = null;
 
   const mine = () => st.active && st.ownerId === myClientId;
+  // Nutzer-Wunsch 2026-12-28: "der wievielte versuch es ist" -- the counters only grow AFTER a transmission went out,
+  // so the call now going out (or queued for the next slot) is the done count + 1. 73/RR73 are not retried (1/2 sends), no counter there.
+  const attemptText = (m) => {
+    if (m.state === "CQ") return "Ruf " + Math.min((m.cqDone || 0) + 1, m.cqMax || 99) + " von " + (m.cqMax || "?") + "  \u00b7  ";
+    if (!m.maxTries || m.state === "RR73 gesendet" || m.state === "73 gesendet") return "";
+    return (m.peer ? m.peer + "  \u00b7  " : "") + "Versuch " + Math.min((m.tries || 0) + 1, m.maxTries) + " von " + m.maxTries + "  \u00b7  ";
+  };
   const describe = (m) => {
     if (!m.active) return "";
     const who = mine() ? "" : (m.owner || "?") + ": ";
-    return who + (m.txing ? "\u25cf " : "") + (m.msg || "") + "  \u00b7  " + m.state + "  \u00b7  " + m.hz + " Hz  \u00b7  " + parityText(m.parity);
+    return who + attemptText(m) + (m.txing ? "\u25cf " : "") + (m.msg || "") + "  \u00b7  " + m.state + "  \u00b7  " + m.hz + " Hz  \u00b7  " + parityText(m.parity);
   };
   const describeWait = (m) => {
     const who = mine() ? "" : (m.owner || "?") + ": ";
@@ -383,7 +390,7 @@
         o.frequency.setValueAtTime(f, t + at);
         if (to) o.frequency.exponentialRampToValueAtTime(to, t + at + d);
         g.gain.setValueAtTime(0.0001, t + at);
-        g.gain.exponentialRampToValueAtTime(0.22 * vol, t + at + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.35 * vol, t + at + 0.015);
         g.gain.exponentialRampToValueAtTime(0.0001, t + at + d);
         o.connect(g);
         g.connect(sac.destination);

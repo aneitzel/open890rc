@@ -39,7 +39,7 @@
     b.className = "ft8-cq-filter-btn";
     b.textContent = text;
     b.title = title;
-    opacitySlider.before(b);
+    (head.querySelector(".head-settings-btn") || opacitySlider).before(b);
     return b;
   };
   const toggle = button("ft8-wf-toggle", "TX Freq", "Audio-Wasserfall ein- und ausblenden, um die eigene Sendefrequenz zu wählen");
